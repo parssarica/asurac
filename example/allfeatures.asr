@@ -1,0 +1,57 @@
+const STDOUT: i32 = 1;
+
+struct DataPacket {
+    id: i32;
+    // Note: Cannot store 'local new' pointers here per rules.
+}
+
+fn get_data(id: i32) -> (string?, i32) {
+    if (id == 0) return (null, 0);
+    if (id < 0)  return (null, 403);
+    
+    // Dynamic string allocation
+    mut s: string = "Packet_" + "Active"; 
+    return (s, 0);
+}
+
+fn main() -> i32 {
+    // 1. Arrays and Slices
+    mut fixed_arr: [3]i32 = [10, 20, 30];
+    const dyn_arr: []i32 = new [2]i32; // Dynamic array on heap
+    defer free dyn_arr;
+
+    dyn_arr[0] = 100;
+    
+    // Slice: A view into an existing array [start..end]
+    const view: [:]i32 = fixed_arr[0..2]; 
+
+    // 2. Memory: Local vs Heap
+    const p_heap: DataPacket* = new DataPacket { id: 1 };
+    defer free p_heap;
+
+    const p_local: DataPacket* = local new DataPacket { id: 2 };
+    // p_local cannot be stored in a struct or returned!
+
+    // 3. Error & Optional Handling (Updated inspect)
+    const (msg, err): (string?, i32) = get_data(5);
+
+    inspect (err) {
+        value(ok) => println("Metadata fetch success."),
+        fail(e)   => printfln("Error code: %d", e)
+    };
+
+    // 4. The !! Operator (Optional/Error version)
+    // If msg is null or err != 0, it panics with the message.
+    const valid_msg: string = msg !! "Critical Failure: String was null or error occurred!";
+
+    // 5. The ?? Operator
+    const display: string = msg ?? "Default Message";
+
+    // 6. Output
+    printfln("Result: %s | Count: %d", display, fixed_arr[0]);
+    
+    // 7. Syscall
+    syscall(1, STDOUT, "Asura System Exit\n", 18);
+
+    return 0;
+}
