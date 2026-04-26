@@ -25,7 +25,7 @@ pub enum TokenType {
     Comma,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum LexerError {
     InvalidToken,
     UnclosedStringLiteral,
@@ -148,8 +148,10 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
                         && buf.chars().nth(0).unwrap() == '"'
                         && buf.chars().nth(buf.len() - 1).unwrap() == '"'
                     {
-                        break 'out TokenType::StrLiteral((&buf[1..buf.len()]).to_string());
-                    } else if buf.len() == 1 && buf.chars().nth(0).unwrap() == '"' {
+                        break 'out TokenType::StrLiteral((&buf[1..buf.len() - 1]).to_string());
+                    } else if buf.chars().nth(0).unwrap() == '"'
+                        || buf.chars().nth(buf.len() - 1).unwrap() == '"'
+                    {
                         return Err((LexerError::UnclosedStringLiteral, place));
                     } else {
                         return Err((LexerError::InvalidToken, place));
@@ -318,6 +320,98 @@ mod tests {
                         endcol: None,
                     },
                 }
+            ],
+            "Lexer produced wrong tokens."
+        );
+    }
+
+    #[test]
+    fn lexer_test2() {
+        let txt = "const @";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_err(), "Lexer didn't fail.");
+        assert_eq!(
+            tokens.unwrap_err(),
+            (
+                LexerError::InvalidToken,
+                CodePlace {
+                    beginline: 1,
+                    begincol: Some(7),
+                    endline: None,
+                    endcol: None,
+                }
+            ),
+            "Lexer produced the wrong error."
+        );
+    }
+
+    #[test]
+    fn lexer_test3() {
+        let txt = "const x = \"abc";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_err(), "Lexer didn't fail.");
+        assert_eq!(
+            tokens.unwrap_err(),
+            (
+                LexerError::UnclosedStringLiteral,
+                CodePlace {
+                    beginline: 1,
+                    begincol: Some(11),
+                    endline: None,
+                    endcol: None,
+                }
+            ),
+            "Lexer produced the wrong error."
+        );
+    }
+
+    #[test]
+    fn lexer_test4() {
+        let txt = "x = \"abc\";";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::Ident("x".to_string()),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::Equal,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(3),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::StrLiteral("abc".to_string()),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(5),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::Semicolon,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(10),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
             ],
             "Lexer produced wrong tokens."
         );

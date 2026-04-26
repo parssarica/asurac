@@ -42,7 +42,7 @@ fn main() {
                 lexer::TokenType::Keyword(ref s) => format!("[KEYWORD({})]", s),
                 lexer::TokenType::Operator(ref s) => format!("[OPERATOR({})]", s),
                 lexer::TokenType::Number(ref s) => format!("[NUMBER({})]", s),
-                lexer::TokenType::StrLiteral(ref s) => format!("[STRING({})]", s),
+                lexer::TokenType::StrLiteral(ref s) => format!("[STRING(\"{}\")]", s),
                 lexer::TokenType::Equal => "[EQUAL]".to_string(),
                 lexer::TokenType::Colon => "[COLON]".to_string(),
                 lexer::TokenType::Semicolon => "[SEMICOLON]".to_string(),
