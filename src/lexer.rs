@@ -78,6 +78,7 @@ fn parse_ident(file: &str, token: &mut TokenType) -> usize {
 fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
     let mut buf = String::new();
     let mut i = 0;
+    let mut base = 10;
 
     loop {
         if i >= file.len() {
@@ -87,15 +88,33 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
         let c = file.chars().nth(i).unwrap();
         buf.push(c);
 
-        if !c.is_ascii_digit() {
+        if (!c.is_ascii_digit() && !(base == 16 && c.is_ascii_hexdigit()))
+            && !(i == 1 && (c == 'b' || c == 'x' || c == 'o'))
+        {
             buf.pop();
             break;
+        }
+
+        if i == 1 && (c == 'b' || c == 'x' || c == 'o') {
+            if file.chars().nth(i - 1).unwrap() != '0' {
+                return None;
+            }
+
+            buf.pop();
+            buf.pop();
+
+            base = match c {
+                'b' => 2,
+                'o' => 8,
+                'x' => 16,
+                _ => unreachable!(),
+            };
         }
 
         i += 1;
     }
 
-    *token = TokenType::Number(buf.parse::<u64>().ok()?);
+    *token = TokenType::Number(u64::from_str_radix(&buf, base).ok()?);
 
     Some(i)
 }
@@ -691,6 +710,47 @@ mod tests {
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(10),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+            ],
+            "Lexer produced wrong tokens."
+        );
+    }
+
+    #[test]
+    fn lexer_test11() {
+        let txt = "0b100111010 0xDEADBEEF 0o472";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::Number(314),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Number(0xDEADBEEF),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(13),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Number(314),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(24),
                         endline: None,
                         endcol: None,
                     }
