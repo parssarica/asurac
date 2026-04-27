@@ -86,6 +86,12 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
         }
 
         let c = file.chars().nth(i).unwrap();
+
+        if c == '_' {
+            i += 1;
+            continue;
+        }
+
         buf.push(c);
 
         if (!c.is_ascii_digit() && !(base == 16 && c.is_ascii_hexdigit()))
@@ -721,7 +727,7 @@ mod tests {
 
     #[test]
     fn lexer_test11() {
-        let txt = "0b100111010 0xDEADBEEF 0o472";
+        let txt = "0b100111010 0xDEADBEEF 0o472 314_159_265";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -751,6 +757,15 @@ mod tests {
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(24),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Number(314159265),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(30),
                         endline: None,
                         endcol: None,
                     }
