@@ -54,7 +54,6 @@ fn main() {
                 lexer::TokenType::Number(ref s) => format!("[NUMBER({})]", s),
                 lexer::TokenType::StrLiteral(ref s) =>
                     format!("[STRING(\"{}\")]", String::from_utf8_lossy(&s)),
-                lexer::TokenType::Equal => "[EQUAL]".to_string(),
                 lexer::TokenType::Colon => "[COLON]".to_string(),
                 lexer::TokenType::Semicolon => "[SEMICOLON]".to_string(),
                 lexer::TokenType::LeftParanthesis => "[LEFTPARANTHESIS]".to_string(),
@@ -64,6 +63,7 @@ fn main() {
                 lexer::TokenType::LeftCurlyBracket => "[LEFTCURLYBRACKET]".to_string(),
                 lexer::TokenType::RightCurlyBracket => "[RIGHTCURLYBRACKET]".to_string(),
                 lexer::TokenType::Comma => "[COMMA]".to_string(),
+                lexer::TokenType::Undefined => unreachable!(),
             }
         );
     });

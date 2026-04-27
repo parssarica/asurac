@@ -13,7 +13,6 @@ pub enum TokenType {
     Operator(String),
     Number(u64),
     StrLiteral(Vec<u8>),
-    Equal,
     Colon,
     Semicolon,
     LeftParanthesis,
@@ -23,6 +22,7 @@ pub enum TokenType {
     LeftCurlyBracket,
     RightCurlyBracket,
     Comma,
+    Undefined,
 }
 
 #[derive(Debug, PartialEq)]
@@ -38,13 +38,105 @@ fn is_ident(line: &str) -> bool {
         return false;
     }
 
-    let first_char = line.chars().nth(0).unwrap() as u8;
-    if !((first_char >= 65 && first_char <= 90) || (first_char >= 97 && first_char <= 122)) {
+    let first_char = line.chars().nth(0).unwrap();
+    if !((first_char >= 'A' && first_char <= 'Z')
+        || (first_char >= 'a' && first_char <= 'z')
+        || (first_char == '_'))
+    {
         return false;
     }
 
-    line.chars()
-        .all(|x: char| (x >= '0' && x <= '9') || (x >= 'A' && x <= 'Z') || (x >= 'a' && x <= 'z'))
+    line.chars().all(|x: char| {
+        (x >= '0' && x <= '9') || (x >= 'A' && x <= 'Z') || (x >= 'a' && x <= 'z') || (x == '_')
+    })
+}
+
+fn parse_ident(file: &str, token: &mut TokenType) -> usize {
+    let mut buf = String::new();
+    let mut i = 0;
+
+    loop {
+        if i >= file.len() {
+            break;
+        }
+
+        buf.push(file.chars().nth(i).unwrap());
+
+        if !is_ident(&buf) {
+            buf.pop();
+            break;
+        }
+
+        i += 1;
+    }
+
+    *token = TokenType::Ident(buf);
+
+    i
+}
+
+fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
+    let mut buf = String::new();
+    let mut i = 0;
+
+    loop {
+        if i >= file.len() {
+            break;
+        }
+
+        let c = file.chars().nth(i).unwrap();
+        buf.push(c);
+
+        if !c.is_ascii_digit() {
+            buf.pop();
+            break;
+        }
+
+        i += 1;
+    }
+
+    *token = TokenType::Number(buf.parse::<u64>().ok()?);
+
+    Some(i)
+}
+
+fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Option<usize> {
+    let mut buf = String::new();
+    let mut i = 0;
+    let mut true_seen = false;
+    let max_len = operators.iter().map(|s| s.len()).max()?;
+
+    loop {
+        if i >= file.len() {
+            break;
+        }
+
+        let c = file.chars().nth(i).unwrap();
+        buf.push(c);
+
+        if true_seen && buf.len() > max_len {
+            break;
+        }
+
+        if !true_seen && buf.len() > max_len {
+            return None;
+        }
+
+        if !true_seen && operators.contains(&buf.as_str()) {
+            true_seen = true;
+        }
+
+        if true_seen && !operators.contains(&buf.as_str()) {
+            buf.pop();
+            break;
+        }
+
+        i += 1;
+    }
+
+    *token = TokenType::Operator(buf);
+
+    Some(i)
 }
 
 pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
@@ -53,22 +145,20 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
         "inspect",
     ];
     let operators = [
-        "->", "?", ":", "+", "-", "*", "/", "..", "=>", "!!", "??", "!",
+        "->", "?", ":", "+", "-", "*", "/", "..", "=>", "!!", "??", "!", "=", "==", "!=", "&&",
+        "||",
     ];
     let whitespace = [' ', '\t', '\r', '\n'];
     let mut i: usize = 0;
-    let mut j: usize;
     let mut tokens = Vec::new();
-    let mut buf;
-    let mut string_mode = false;
-    let mut toktype;
     let mut place: CodePlace;
     let mut line;
-    let mut exittoken: Option<TokenType> = None;
+    let mut token: TokenType;
+    let mut strbuf;
+    let mut strchar: char;
 
     while i < file.len() {
         line = file[..i].chars().filter(|&x| x == '\n').count() + 1;
-        buf = Vec::<u8>::new();
         place = CodePlace {
             beginline: line,
             begincol: Some(i + 1),
@@ -76,26 +166,28 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
             endcol: None,
         };
 
-        j = 0;
-        loop {
-            if i + j >= file.len() {
-                break;
-            }
+        token = TokenType::Undefined;
 
-            if string_mode && file.chars().nth(i + j).unwrap() == '"' {
-                buf.push(file.chars().nth(i + j).unwrap() as u8);
-                string_mode = false;
-                j += 1;
-                continue;
-            }
-
-            if string_mode {
-                if file.chars().nth(i + j).unwrap() == '\\' {
-                    if i + j + 1 >= file.len() {
+        if file.chars().nth(i).unwrap() == '"' {
+            i += 1;
+            strbuf = Vec::<u8>::new();
+            while file
+                .chars()
+                .nth(i)
+                .ok_or((LexerError::UnclosedStringLiteral, place.clone()))?
+                != '"'
+            {
+                strchar = file.chars().nth(i).unwrap();
+                strbuf.push(if strchar == '\\' {
+                    if i + 1 >= file.len() {
                         return Err((LexerError::InvalidEscape, place));
                     }
 
-                    buf.push(match file.chars().nth(i + j + 1).unwrap() {
+                    i += 1;
+
+                    let nextch = file.chars().nth(i).unwrap();
+
+                    match nextch {
                         'a' => 0x07,
                         'b' => 0x08,
                         'f' => 0x0C,
@@ -114,158 +206,98 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
                         '\\' => 0x5C,
                         'x' => {
                             let mut buf2 = String::new();
-                            let old_j = j;
-                            j += 2;
-                            loop {
-                                if i + j >= file.len()
-                                    || ({
-                                        let c = file.chars().nth(i + j).unwrap();
-                                        !((c >= '0' && c <= '9')
-                                            || (c >= 'A' && c <= 'F')
-                                            || (c >= 'a' && c <= 'f'))
-                                    })
-                                {
-                                    j -= 2;
-                                    break;
-                                }
-                                buf2.push(file.chars().nth(i + j).unwrap());
-                                j += 1;
+                            let mut ch = file.chars().nth(i + 1).unwrap();
+                            let old_i = i;
+
+                            while (ch >= '0' && ch <= '9')
+                                || (ch >= 'A' && ch <= 'F')
+                                || (ch >= 'a' && ch <= 'f')
+                            {
+                                buf2.push(ch);
+                                i += 1;
+                                ch = file.chars().nth(i + 1).unwrap();
                             }
 
-                            if j == old_j {
-                                return Err((LexerError::InvalidEscape, place.clone()));
+                            if old_i == i {
+                                return Err((LexerError::InvalidHexCode, place));
                             }
 
                             u8::from_str_radix(&buf2, 16)
                                 .map_err(|_| (LexerError::InvalidHexCode, place.clone()))?
                         }
                         _ => return Err((LexerError::InvalidEscape, place)),
-                    });
-
-                    j += 1;
-                } else {
-                    buf.push(file.chars().nth(i + j).unwrap() as u8);
-                }
-                j += 1;
-                continue;
-            }
-
-            if whitespace.contains(&file.chars().nth(i + j).unwrap()) {
-                break;
-            }
-
-            if ['=', ':', ';', '(', ')', '[', ']', '{', '}', ',']
-                .contains(&file.chars().nth(i + j).unwrap())
-            {
-                exittoken = Some(match file.chars().nth(i + j).unwrap() {
-                    '=' => TokenType::Equal,
-                    ':' => TokenType::Colon,
-                    ';' => TokenType::Semicolon,
-                    '(' => TokenType::LeftParanthesis,
-                    ')' => TokenType::RightParanthesis,
-                    '[' => TokenType::LeftSquareBracket,
-                    ']' => TokenType::RightSquareBracket,
-                    '{' => TokenType::LeftCurlyBracket,
-                    '}' => TokenType::RightCurlyBracket,
-                    ',' => TokenType::Comma,
-                    _ => unreachable!(),
-                });
-                break;
-            }
-
-            if file.chars().nth(i + j).unwrap() == '"' {
-                string_mode = true;
-            }
-
-            buf.push(file.chars().nth(i + j).unwrap() as u8);
-            j += 1;
-        }
-
-        if buf.len() != 0 {
-            toktype = match buf.as_slice() {
-                b"=" => TokenType::Equal,
-                b":" => TokenType::Colon,
-                b";" => TokenType::Semicolon,
-                b"(" => TokenType::LeftParanthesis,
-                b")" => TokenType::RightParanthesis,
-                b"[" => TokenType::LeftSquareBracket,
-                b"]" => TokenType::RightSquareBracket,
-                b"{" => TokenType::LeftCurlyBracket,
-                b"}" => TokenType::RightCurlyBracket,
-                b"," => TokenType::Comma,
-                _ => 'out: {
-                    let b = std::str::from_utf8(&buf)
-                        .map_err(|_| (LexerError::InvalidToken, place.clone()));
-                    if b.is_err() {
-                        if buf.len() >= 2
-                            && *(buf.iter().nth(0).unwrap()) == 34
-                            && *(buf.iter().nth(buf.len() - 1).unwrap()) == 34
-                        {
-                            break 'out TokenType::StrLiteral((&buf[1..buf.len() - 1]).to_vec());
-                        } else if *(buf.iter().nth(0).unwrap()) == 34
-                            || *(buf.iter().nth(buf.len() - 1).unwrap()) == 34
-                        {
-                            return Err((LexerError::UnclosedStringLiteral, place));
-                        } else {
-                            return Err((LexerError::InvalidToken, place));
-                        }
-                    } else {
-                        if is_ident(b.as_ref().unwrap()) {
-                            break 'out TokenType::Ident(b.as_ref().unwrap().to_string());
-                        } else if b.as_ref().unwrap().len() != 0
-                            && b.as_ref().unwrap().chars().all(|x| x.is_ascii_digit())
-                        {
-                            let parsed = b.as_ref().unwrap().parse::<u64>();
-                            break 'out TokenType::Number(
-                                parsed.map_err(|_| (LexerError::InvalidToken, place.clone()))?,
-                            );
-                        } else if b.as_ref().unwrap().len() >= 2
-                            && b.as_ref().unwrap().chars().nth(0).unwrap() == '"'
-                            && b.as_ref()
-                                .unwrap()
-                                .chars()
-                                .nth(b.as_ref().unwrap().len() - 1)
-                                .unwrap()
-                                == '"'
-                        {
-                            break 'out TokenType::StrLiteral((&buf[1..buf.len() - 1]).to_vec());
-                        } else if b.as_ref().unwrap().chars().nth(0).unwrap() == '"'
-                            || b.as_ref()
-                                .unwrap()
-                                .chars()
-                                .nth(b.as_ref().unwrap().len() - 1)
-                                .unwrap()
-                                == '"'
-                        {
-                            return Err((LexerError::UnclosedStringLiteral, place));
-                        } else {
-                            return Err((LexerError::InvalidToken, place));
-                        }
                     }
+                } else {
+                    strchar as u8
+                });
+                i += 1;
+            }
+            i += 1;
+            token = TokenType::StrLiteral(strbuf);
+        } else {
+            match file.chars().nth(i).unwrap() {
+                'a'..='z' | 'A'..='Z' => {
+                    i += parse_ident(&file[i..], &mut token);
                 }
-            };
-
-            tokens.push(Token {
-                toktype: toktype,
-                place: place.clone(),
-            });
-        } else if exittoken.as_ref().is_none() {
-            j += 1;
+                '0'..='9' => {
+                    i += parse_number(&file[i..], &mut token)
+                        .ok_or((LexerError::InvalidToken, place.clone()))?;
+                }
+                ':' => {
+                    token = TokenType::Colon;
+                    i += 1;
+                }
+                ';' => {
+                    token = TokenType::Semicolon;
+                    i += 1;
+                }
+                '(' => {
+                    token = TokenType::LeftParanthesis;
+                    i += 1;
+                }
+                ')' => {
+                    token = TokenType::RightParanthesis;
+                    i += 1;
+                }
+                '[' => {
+                    token = TokenType::LeftSquareBracket;
+                    i += 1;
+                }
+                ']' => {
+                    token = TokenType::RightSquareBracket;
+                    i += 1;
+                }
+                '{' => {
+                    token = TokenType::LeftCurlyBracket;
+                    i += 1;
+                }
+                '}' => {
+                    token = TokenType::RightCurlyBracket;
+                    i += 1;
+                }
+                ',' => {
+                    token = TokenType::Comma;
+                    i += 1;
+                }
+                _ if operators
+                    .iter()
+                    .any(|x| x.chars().nth(0).unwrap() == file.chars().nth(i).unwrap()) =>
+                {
+                    i += parse_operator(&file[i..], &mut token, &operators)
+                        .ok_or((LexerError::InvalidToken, place.clone()))?;
+                }
+                _ if whitespace.contains(&file.chars().nth(i).unwrap()) => {
+                    i += 1;
+                    continue;
+                }
+                _ => return Err((LexerError::InvalidToken, place.clone())),
+            }
         }
 
-        if exittoken.as_ref().is_some() {
-            tokens.push(Token {
-                toktype: exittoken.clone().unwrap(),
-                place: CodePlace {
-                    begincol: Some(place.begincol.unwrap() + j),
-                    ..place
-                },
-            });
-            exittoken = None;
-            j += 1;
-        }
-
-        i += j;
+        tokens.push(Token {
+            toktype: token,
+            place: place.clone(),
+        });
     }
 
     Ok(tokens
@@ -275,11 +307,6 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
                 if keywords.contains(&s.as_str()) {
                     return Token {
                         toktype: TokenType::Keyword(s),
-                        place: x.place,
-                    };
-                } else if operators.contains(&s.as_str()) {
-                    return Token {
-                        toktype: TokenType::Operator(s),
                         place: x.place,
                     };
                 } else {
@@ -380,7 +407,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Equal,
+                    toktype: TokenType::Operator("=".to_string()),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(21),
@@ -472,7 +499,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Equal,
+                    toktype: TokenType::Operator("=".to_string()),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(3),
@@ -594,6 +621,79 @@ mod tests {
                         endline: None,
                         endcol: None,
                     },
+                },
+            ],
+            "Lexer produced wrong tokens."
+        );
+    }
+
+    #[test]
+    fn lexer_test9() {
+        let txt = "123 + 456";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::Number(123),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Operator("+".to_string()),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(5),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Number(456),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(7),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+            ],
+            "Lexer produced wrong tokens."
+        );
+    }
+
+    #[test]
+    fn lexer_test10() {
+        let txt = "maybe_val!!";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::Ident("maybe_val".to_string()),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Operator("!!".to_string()),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(10),
+                        endline: None,
+                        endcol: None,
+                    }
                 },
             ],
             "Lexer produced wrong tokens."
