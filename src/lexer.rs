@@ -140,6 +140,7 @@ fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Opti
         buf.push(c);
 
         if true_seen && buf.len() > max_len {
+            buf.pop();
             break;
         }
 
@@ -171,7 +172,7 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
     ];
     let operators = [
         "->", "?", ":", "+", "-", "*", "/", "..", "=>", "!!", "??", "!", "=", "==", "!=", "&&",
-        "||",
+        "||", "<", ">", "<=", ">=",
     ];
     let whitespace = [' ', '\t', '\r', '\n'];
     let mut i: usize = 0;
@@ -193,7 +194,16 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
 
         token = TokenType::Undefined;
 
-        if file.chars().nth(i).unwrap() == '"' {
+        if file.chars().nth(i).unwrap() == '/'
+            && i + 1 < file.len()
+            && file.chars().nth(i + 1).unwrap() == '/'
+        {
+            i += 2;
+            while i < file.len() && file.chars().nth(i).unwrap() != '\n' {
+                i += 1;
+            }
+            continue;
+        } else if file.chars().nth(i).unwrap() == '"' {
             i += 1;
             strbuf = Vec::<u8>::new();
             while file
@@ -773,5 +783,14 @@ mod tests {
             ],
             "Lexer produced wrong tokens."
         );
+    }
+
+    #[test]
+    fn lexer_test12() {
+        let txt = "// This is a comment";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(tokens.unwrap(), vec![], "Lexer produced wrong tokens.");
     }
 }
