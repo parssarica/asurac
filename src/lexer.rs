@@ -165,7 +165,7 @@ fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Opti
     Some(i)
 }
 
-pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
+pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
         "inspect",
@@ -182,17 +182,29 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
     let mut token: TokenType;
     let mut strbuf;
     let mut strchar: char;
+    let mut errors: Vec<(LexerError, CodePlace)> = Vec::new();
+    let mut errors_occured;
+    let mut j: usize = 1;
+    let mut last_i: usize = 0;
 
-    while i < file.len() {
+    'main: while i < file.len() {
+        if i > 0 && file.chars().nth(i - 1).unwrap_or('\x00') == '\n' {
+            j = 0;
+        }
+
+        j += i - last_i;
+        last_i = i;
+
         line = file[..i].chars().filter(|&x| x == '\n').count() + 1;
         place = CodePlace {
             beginline: line,
-            begincol: Some(i + 1),
+            begincol: Some(j),
             endline: None,
             endcol: None,
         };
 
         token = TokenType::Undefined;
+        errors_occured = false;
 
         if file.chars().nth(i).unwrap() == '/'
             && i + 1 < file.len()
@@ -206,16 +218,18 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
         } else if file.chars().nth(i).unwrap() == '"' {
             i += 1;
             strbuf = Vec::<u8>::new();
-            while file
-                .chars()
-                .nth(i)
-                .ok_or((LexerError::UnclosedStringLiteral, place.clone()))?
-                != '"'
+            while file.chars().nth(i).unwrap_or_else(|| {
+                errors.push((LexerError::UnclosedStringLiteral, place.clone()));
+                i += 1;
+                errors_occured = true;
+                '"'
+            }) != '"'
             {
                 strchar = file.chars().nth(i).unwrap();
                 strbuf.push(if strchar == '\\' {
                     if i + 1 >= file.len() {
-                        return Err((LexerError::InvalidEscape, place));
+                        errors.push((LexerError::InvalidEscape, place));
+                        continue 'main;
                     }
 
                     i += 1;
@@ -254,19 +268,37 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
                             }
 
                             if old_i == i {
-                                return Err((LexerError::InvalidHexCode, place));
+                                errors.push((LexerError::InvalidHexCode, place));
+                                i += 1;
+                                continue 'main;
                             }
 
-                            u8::from_str_radix(&buf2, 16)
-                                .map_err(|_| (LexerError::InvalidHexCode, place.clone()))?
+                            let res = u8::from_str_radix(&buf2, 16);
+
+                            if res.is_err() {
+                                errors.push((LexerError::InvalidHexCode, place.clone()));
+                                i += 1;
+                                continue 'main;
+                            }
+
+                            res.unwrap()
                         }
-                        _ => return Err((LexerError::InvalidEscape, place)),
+                        _ => {
+                            errors.push((LexerError::InvalidEscape, place));
+                            i += 1;
+                            continue 'main;
+                        }
                     }
                 } else {
                     strchar as u8
                 });
                 i += 1;
             }
+
+            if errors_occured {
+                continue 'main;
+            }
+
             i += 1;
             token = TokenType::StrLiteral(strbuf);
         } else {
@@ -275,8 +307,18 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
                     i += parse_ident(&file[i..], &mut token);
                 }
                 '0'..='9' => {
-                    i += parse_number(&file[i..], &mut token)
-                        .ok_or((LexerError::InvalidToken, place.clone()))?;
+                    i += parse_number(&file[i..], &mut token).unwrap_or_else(|| {
+                        errors.push((LexerError::InvalidToken, place.clone()));
+                        errors_occured = true;
+                        (&file[i..])
+                            .chars()
+                            .position(|x| whitespace.contains(&x))
+                            .unwrap_or(1)
+                    });
+
+                    if errors_occured {
+                        continue 'main;
+                    }
                 }
                 ':' => {
                     token = TokenType::Colon;
@@ -318,14 +360,28 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
                     .iter()
                     .any(|x| x.chars().nth(0).unwrap() == file.chars().nth(i).unwrap()) =>
                 {
-                    i += parse_operator(&file[i..], &mut token, &operators)
-                        .ok_or((LexerError::InvalidToken, place.clone()))?;
+                    i += parse_operator(&file[i..], &mut token, &operators).unwrap_or_else(|| {
+                        errors.push((LexerError::InvalidToken, place.clone()));
+                        errors_occured = true;
+                        (&file[i..])
+                            .chars()
+                            .position(|x| whitespace.contains(&x))
+                            .unwrap_or(1)
+                    });
+
+                    if errors_occured {
+                        continue 'main;
+                    }
                 }
                 _ if whitespace.contains(&file.chars().nth(i).unwrap()) => {
                     i += 1;
                     continue;
                 }
-                _ => return Err((LexerError::InvalidToken, place.clone())),
+                _ => {
+                    errors.push((LexerError::InvalidToken, place.clone()));
+                    i += 1;
+                    continue 'main;
+                }
             }
         }
 
@@ -333,6 +389,10 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, (LexerError, CodePlace)> {
             toktype: token,
             place: place.clone(),
         });
+    }
+
+    if errors.len() != 0 {
+        return Err(errors);
     }
 
     Ok(tokens
@@ -481,7 +541,7 @@ mod tests {
         assert!(tokens.is_err(), "Lexer didn't fail.");
         assert_eq!(
             tokens.unwrap_err(),
-            (
+            vec![(
                 LexerError::InvalidToken,
                 CodePlace {
                     beginline: 1,
@@ -489,7 +549,7 @@ mod tests {
                     endline: None,
                     endcol: None,
                 }
-            ),
+            )],
             "Lexer produced the wrong error."
         );
     }
@@ -502,7 +562,7 @@ mod tests {
         assert!(tokens.is_err(), "Lexer didn't fail.");
         assert_eq!(
             tokens.unwrap_err(),
-            (
+            vec![(
                 LexerError::UnclosedStringLiteral,
                 CodePlace {
                     beginline: 1,
@@ -510,7 +570,7 @@ mod tests {
                     endline: None,
                     endcol: None,
                 }
-            ),
+            )],
             "Lexer produced the wrong error."
         );
     }
@@ -594,7 +654,7 @@ mod tests {
         assert!(tokens.is_err(), "Lexer didn't fail.");
         assert_eq!(
             tokens.unwrap_err(),
-            (
+            vec![(
                 LexerError::UnclosedStringLiteral,
                 CodePlace {
                     beginline: 1,
@@ -602,7 +662,7 @@ mod tests {
                     endline: None,
                     endcol: None
                 }
-            ),
+            )],
             "Lexer produced wrong tokens."
         );
     }
