@@ -1,57 +1,65 @@
-const STDOUT: i32 = 1;
-
-struct DataPacket {
-    id: i32;
-    // Note: Cannot store 'local new' pointers here per rules.
+// Enums remain integer-only
+enum MemoryError : i32 {
+    SUCCESS = 0,
+    OUT_OF_MEMORY = 1,
+    FRAGMENTED = 2
 }
 
-fn get_data(id: i32) -> (string?, i32) {
-    if (id == 0) return (null, 0);
-    if (id < 0)  return (null, 403);
-    
-    // Dynamic string allocation
-    mut s: string = "Packet_" + "Active"; 
-    return (s, 0);
+struct Task {
+    id: i32;
+    priority: i32;
+}
+
+fn create_task(id: i32) -> result<Task*, MemoryError> {
+    if (id < 0) return MemoryError.FRAGMENTED;
+    return new Task { id: id, priority: 1 };
 }
 
 fn main() -> i32 {
-    // 1. Arrays and Slices
-    mut fixed_arr: [3]i32 = [10, 20, 30];
-    const dyn_arr: []i32 = new [2]i32; // Dynamic array on heap
-    defer free dyn_arr;
+    const STDOUT: i32 = 1;
 
-    dyn_arr[0] = 100;
-    
-    // Slice: A view into an existing array [start..end]
-    const view: [:]i32 = fixed_arr[0..2]; 
+    // 1. Prefix '!' as the shorthand for 'ensure'
+    // This will panic with a default message if the result is a fail(e) or null.
+    const my_task: Task* = !create_task(101);
+    defer free my_task;
 
-    // 2. Memory: Local vs Heap
-    const p_heap: DataPacket* = new DataPacket { id: 1 };
-    defer free p_heap;
+    // 2. Unwrapping with fallback
+    const opt_val: i32? = null;
+    const final_val: i32 = opt_val value or default -1;
 
-    const p_local: DataPacket* = local new DataPacket { id: 2 };
-    // p_local cannot be stored in a struct or returned!
+    // 3. Memory Management: local new & move
+    mut temp_node: Task* = new Task { id: 5, priority: 10 };
+    const secure_node: Task* = move temp_node; // temp_node is now null
+    defer free secure_node;
 
-    // 3. Error & Optional Handling (Updated inspect)
-    const (msg, err): (string?, i32) = get_data(5);
+    const fast_buffer: i8* = local new i8[64]; // Automatic cleanup, no free needed
 
+    // 4. Loops: for vs foreach
+    const scores: [3]i32 = [88, 92, 75];
+
+    // Standard C-style
+    for (mut i: i32 = 0; i < 3; i++) {
+        if (scores[i] < 80) continue;
+        printfln("Score %d passed.", i);
+    }
+
+    // Collection iterator
+    foreach (s: i32 in scores) {
+        printfln("Processing score: %d", s);
+    }
+
+    // 5. Inspect for Manual Handling
+    const (res, err): (Task?, i32) = (null, MemoryError.SUCCESS);
     inspect (err) {
-        value(ok) => println("Metadata fetch success."),
-        fail(e)   => printfln("Error code: %d", e)
+        value(ok) => println("Error check passed."),
+        fail(e)   => printfln("Fatal Error: %d", e)
     };
 
-    // 4. The !! Operator (Optional/Error version)
-    // If msg is null or err != 0, it panics with the message.
-    const valid_msg: string = msg !! "Critical Failure: String was null or error occurred!";
+    // 6. Slices
+    const score_view: [:]i32 = scores[0..2];
 
-    // 5. The ?? Operator
-    const display: string = msg ?? "Default Message";
-
-    // 6. Output
-    printfln("Result: %s | Count: %d", display, fixed_arr[0]);
-    
     // 7. Syscall
-    syscall(1, STDOUT, "Asura System Exit\n", 18);
+    syscall(1, STDOUT, "Asura Core Optimized.\n", 22);
 
     return 0;
 }

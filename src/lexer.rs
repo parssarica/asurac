@@ -35,6 +35,17 @@ pub enum LexerError {
     InvalidHexCode,
 }
 
+impl Token {
+    fn get_str(&self) -> &str {
+        match self.toktype {
+            TokenType::Operator(ref x) => x,
+            TokenType::LeftParathesis => "(",
+            TokenType::RightParanthesis => ")",
+            _ => unreachable!(),
+        }
+    }
+}
+
 fn is_ident(line: &str) -> bool {
     if line.len() < 1 {
         return false;
@@ -170,11 +181,11 @@ fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Opti
 pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
-        "inspect",
+        "inspect", "export", "import", "or", "default", "move", "for", "foreach", "in", "panic",
     ];
     let operators = [
-        "->", "?", ":", "+", "-", "*", "/", "..", "=>", "!!", "??", "!", "=", "==", "!=", "&&",
-        "||", "<", ">", "<=", ">=",
+        "->", "?", "+", "-", "*", "/", "..", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">",
+        "<=", ">=", "<<", ">>", "&", "|", "~", "**", "^", "%",
     ];
     let whitespace = [' ', '\t', '\r', '\n'];
     let mut i: usize = 0;
@@ -779,7 +790,7 @@ mod tests {
 
     #[test]
     fn lexer_test10() {
-        let txt = "maybe_val!!";
+        let txt = "!maybe_val";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -787,7 +798,7 @@ mod tests {
             tokens.unwrap(),
             vec![
                 Token {
-                    toktype: TokenType::Ident("maybe_val".to_string()),
+                    toktype: TokenType::Operator("!".to_string()),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(1),
@@ -796,10 +807,10 @@ mod tests {
                     }
                 },
                 Token {
-                    toktype: TokenType::Operator("!!".to_string()),
+                    toktype: TokenType::Ident("maybe_val".to_string()),
                     place: CodePlace {
                         beginline: 1,
-                        begincol: Some(10),
+                        begincol: Some(2),
                         endline: None,
                         endcol: None,
                     }
