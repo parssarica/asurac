@@ -22,6 +22,8 @@ pub enum TokenType {
     LeftCurlyBracket,
     RightCurlyBracket,
     Comma,
+    Arrow,
+    FatArrow,
     Undefined,
 }
 
@@ -409,6 +411,18 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                         toktype: TokenType::Ident(s),
                         place: x.place,
                     };
+                }
+            }
+            TokenType::Operator(s) if s == "->" => {
+                return Token {
+                    toktype: TokenType::Arrow,
+                    place: x.place,
+                }
+            }
+            TokenType::Operator(s) if s == "=>" => {
+                return Token {
+                    toktype: TokenType::FatArrow,
+                    place: x.place,
                 }
             }
             _ => return x,
@@ -852,5 +866,36 @@ mod tests {
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
         assert_eq!(tokens.unwrap(), vec![], "Lexer produced wrong tokens.");
+    }
+
+    #[test]
+    fn lexer_test13() {
+        let txt = "-> =>";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::Arrow,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::FatArrow,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(4),
+                        endline: None,
+                        endcol: None,
+                    },
+                }
+            ]
+        );
     }
 }
