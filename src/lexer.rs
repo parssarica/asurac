@@ -39,7 +39,7 @@ impl Token {
     fn get_str(&self) -> &str {
         match self.toktype {
             TokenType::Operator(ref x) => x,
-            TokenType::LeftParathesis => "(",
+            TokenType::LeftParanthesis => "(",
             TokenType::RightParanthesis => ")",
             _ => unreachable!(),
         }

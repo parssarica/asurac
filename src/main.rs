@@ -3,6 +3,7 @@ use clap::Parser;
 mod cli;
 mod compiler;
 mod lexer;
+mod parser;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodePlace {
@@ -44,6 +45,20 @@ fn main() {
                     e.1.beginline,
                     e.1.begincol.unwrap()
                 ),
+            },
+            compiler::CompileError::Parser(e) => match e.0 {
+                parser::ParserError::UnexpectedToken => {
+                    println!("Unexpected token found at line {}.", e.1.beginline)
+                }
+                parser::ParserError::NoNumberToken => {
+                    println!("No number token found at line {}.", e.1.beginline)
+                }
+                parser::ParserError::InvalidNullDenotation => {
+                    println!("Invalid null denotation found at line {}.", e.1.beginline)
+                }
+                parser::ParserError::NoToken => {
+                    println!("No token found at line {}.", e.1.beginline)
+                }
             },
         });
         std::process::exit(1);
