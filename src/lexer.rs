@@ -36,7 +36,7 @@ pub enum LexerError {
 }
 
 impl Token {
-    fn get_str(&self) -> &str {
+    pub fn get_str(&self) -> &str {
         match self.toktype {
             TokenType::Operator(ref x) => x,
             TokenType::LeftParanthesis => "(",

@@ -53,9 +53,6 @@ fn main() {
                 parser::ParserError::NoNumberToken => {
                     println!("No number token found at line {}.", e.1.beginline)
                 }
-                parser::ParserError::InvalidNullDenotation => {
-                    println!("Invalid null denotation found at line {}.", e.1.beginline)
-                }
                 parser::ParserError::NoToken => {
                     println!("No token found at line {}.", e.1.beginline)
                 }
