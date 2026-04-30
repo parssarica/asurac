@@ -253,4 +253,49 @@ mod tests {
             }))
         );
     }
+
+    #[test]
+    fn parse_expr_binary_test3() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::Number(12),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("+".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("-".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(34),
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr_binary(&arena, &tokens, 0);
+
+        assert!(output.is_ok(), "Function failed for no reason.");
+        assert_eq!(
+            output.unwrap(),
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: TokenType::Operator("+".to_string()),
+                left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
+                right: Some(arena.alloc(Node::Expr(Expr::Unary {
+                    op: TokenType::Operator("-".to_string()),
+                    expr: Some(arena.alloc(Node::Expr(Expr::Number(34))))
+                }))),
+            }))
+        );
+    }
 }
