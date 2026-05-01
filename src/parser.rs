@@ -102,7 +102,20 @@ pub fn parse(_tokens: &Vec<Token>) -> Result<(), Vec<(ParserError, CodePlace)>> 
 }
 
 fn is_nud(s: &str) -> bool {
-    s == "-"
+    s == "-" || s == "("
+}
+
+fn parse_expr_group<'a>(
+    arena: &'a Arena<Node<'a>>,
+    tokens: &[Token],
+) -> Result<(&'a Node<'a>, usize), (ParserError, CodePlace)> {
+    let (output, tok_prog) = parse_expr_binary(arena, tokens, 0)?;
+
+    if tokens[tok_prog].get_str() != ")" {
+        return Err((ParserError::UnexpectedToken, tokens[tok_prog].place.clone()));
+    }
+
+    Ok((output, tok_prog + 1))
 }
 
 fn parse_expr_binary<'a>(
@@ -111,9 +124,9 @@ fn parse_expr_binary<'a>(
     min_bp: u8,
 ) -> Result<(&'a Node<'a>, usize), (ParserError, CodePlace)> {
     let mut i = 1;
-    let mut left: Expr = match tokens[0].toktype {
-        TokenType::Number(x) => Expr::Number(x),
-        TokenType::Operator(ref x) if is_nud(x) => Expr::Unary {
+    let mut left: &'a Node<'a> = match tokens[0].toktype {
+        TokenType::Number(x) => arena.alloc(Node::Expr(Expr::Number(x))),
+        TokenType::Operator(ref x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
             op: tokens[0].toktype.clone(),
             expr: Some(match tokens.get(1) {
                 Some(x) => match x.toktype {
@@ -121,40 +134,28 @@ fn parse_expr_binary<'a>(
                         i += 1;
                         arena.alloc(Node::Expr(Expr::Number(n)))
                     }
-                    _ => {
-                        return Err((
-                            ParserError::NoNumberToken,
-                            CodePlace {
-                                begincol: None,
-                                ..tokens[1].place.clone()
-                            },
-                        ))
-                    }
+                    _ => return Err((ParserError::NoNumberToken, tokens[1].place.clone())),
                 },
-                None => {
-                    return Err((
-                        ParserError::NoToken,
-                        CodePlace {
-                            begincol: None,
-                            ..tokens[0].place.clone()
-                        },
-                    ))
-                }
+                None => return Err((ParserError::NoToken, tokens[0].place.clone())),
             }),
-        },
-        _ => {
-            return Err((
-                ParserError::UnexpectedToken,
-                CodePlace {
-                    begincol: None,
-                    ..tokens[0].place.clone()
-                },
-            ))
+        })),
+
+        TokenType::LeftParanthesis => {
+            let (l, tok_prog) = parse_expr_group(arena, &tokens[1..])?;
+            i += tok_prog;
+
+            l
         }
+        _ => return Err((ParserError::UnexpectedToken, tokens[0].place.clone())),
     };
 
     while let Some(tok) = tokens.get(i) {
-        let prec = operator_precedence(tok.get_str());
+        let tok_str = tok.get_str();
+        if tok_str == ")" {
+            break;
+        }
+
+        let prec = operator_precedence(tok_str);
 
         if prec <= min_bp {
             break;
@@ -164,16 +165,16 @@ fn parse_expr_binary<'a>(
 
         let (right, tok_prog) = parse_expr_binary(arena, &tokens[i..], prec)?;
 
-        left = Expr::Binary {
+        left = arena.alloc(Node::Expr(Expr::Binary {
             op: tok.toktype.clone(),
-            left: Some(arena.alloc(Node::Expr(left))),
+            left: Some(left),
             right: Some(right),
-        };
+        }));
 
         i += tok_prog;
     }
 
-    Ok((arena.alloc(Node::Expr(left)), i))
+    Ok((left, i))
 }
 
 #[cfg(test)]
@@ -353,6 +354,142 @@ mod tests {
                     op: TokenType::Operator("*".to_string()),
                     left: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
                     right: Some(arena.alloc(Node::Expr(Expr::Number(56)))),
+                }))),
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_expr_binary_test5() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::Number(12),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("*".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::LeftParanthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(34),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("+".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(56),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightParanthesis,
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr_binary(&arena, &tokens, 0);
+
+        assert!(output.is_ok(), "Function failed for no reason.");
+        assert_eq!(
+            output.unwrap().0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: TokenType::Operator("*".to_string()),
+                left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
+                right: Some(arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("+".to_string()),
+                    left: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
+                    right: Some(arena.alloc(Node::Expr(Expr::Number(56)))),
+                }))),
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_expr_binary_test6() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::LeftParanthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(12),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("+".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(34),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightParanthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("*".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::LeftParanthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(56),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("+".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(78),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightParanthesis,
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr_binary(&arena, &tokens, 0);
+
+        assert!(output.is_ok(), "Function failed for no reason.");
+        assert_eq!(
+            output.unwrap().0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: TokenType::Operator("*".to_string()),
+                left: Some(arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("+".to_string()),
+                    left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
+                    right: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
+                }))),
+                right: Some(arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("+".to_string()),
+                    left: Some(arena.alloc(Node::Expr(Expr::Number(56)))),
+                    right: Some(arena.alloc(Node::Expr(Expr::Number(78)))),
                 }))),
             }))
         );
