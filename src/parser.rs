@@ -13,7 +13,7 @@ pub enum Stmt<'a> {
     ExprStmt(&'a Node<'a>),
     Const {
         name: String,
-        value: Option<&'a Node<'a>>,
+        value: &'a Node<'a>,
     },
     Mut {
         name: String,
@@ -41,12 +41,12 @@ pub enum Expr<'a> {
     Ident(String),
     Binary {
         op: TokenType,
-        left: Option<&'a Node<'a>>,
-        right: Option<&'a Node<'a>>,
+        left: &'a Node<'a>,
+        right: &'a Node<'a>,
     },
     Unary {
         op: TokenType,
-        expr: Option<&'a Node<'a>>,
+        expr: &'a Node<'a>,
     },
     If {
         condition: &'a Node<'a>,
@@ -105,6 +105,10 @@ fn is_nud(s: &str) -> bool {
     s == "-" || s == "("
 }
 
+fn is_right_associative(s: &str) -> bool {
+    s == "**"
+}
+
 fn parse_expr_group<'a>(
     arena: &'a Arena<Node<'a>>,
     tokens: &[Token],
@@ -128,7 +132,7 @@ fn parse_expr_binary<'a>(
         TokenType::Number(x) => arena.alloc(Node::Expr(Expr::Number(x))),
         TokenType::Operator(ref x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
             op: tokens[0].toktype.clone(),
-            expr: Some(match tokens.get(1) {
+            expr: match tokens.get(1) {
                 Some(x) => match x.toktype {
                     TokenType::Number(n) => {
                         i += 1;
@@ -137,7 +141,7 @@ fn parse_expr_binary<'a>(
                     _ => return Err((ParserError::NoNumberToken, tokens[1].place.clone())),
                 },
                 None => return Err((ParserError::NoToken, tokens[0].place.clone())),
-            }),
+            },
         })),
 
         TokenType::LeftParanthesis => {
@@ -163,12 +167,20 @@ fn parse_expr_binary<'a>(
 
         i += 1;
 
-        let (right, tok_prog) = parse_expr_binary(arena, &tokens[i..], prec)?;
+        let (right, tok_prog) = parse_expr_binary(
+            arena,
+            &tokens[i..],
+            if is_right_associative(tok_str) {
+                prec - 1
+            } else {
+                prec
+            },
+        )?;
 
         left = arena.alloc(Node::Expr(Expr::Binary {
             op: tok.toktype.clone(),
-            left: Some(left),
-            right: Some(right),
+            left: left,
+            right: right,
         }));
 
         i += tok_prog;
@@ -208,13 +220,12 @@ mod tests {
 
         let output = parse_expr_binary(&arena, &tokens, 0);
 
-        assert!(output.is_ok(), "Function failed for no reason.");
         assert_eq!(
-            output.unwrap().0,
+            output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: TokenType::Operator("+".to_string()),
-                left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
-                right: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
+                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                right: arena.alloc(Node::Expr(Expr::Number(34))),
             }))
         );
     }
@@ -250,16 +261,15 @@ mod tests {
 
         let output = parse_expr_binary(&arena, &tokens, 0);
 
-        assert!(output.is_ok(), "Function failed for no reason.");
         assert_eq!(
-            output.unwrap().0,
+            output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: TokenType::Operator("+".to_string()),
-                left: Some(arena.alloc(Node::Expr(Expr::Unary {
+                left: arena.alloc(Node::Expr(Expr::Unary {
                     op: TokenType::Operator("-".to_string()),
-                    expr: Some(arena.alloc(Node::Expr(Expr::Number(12))))
-                }))),
-                right: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
+                    expr: arena.alloc(Node::Expr(Expr::Number(12)))
+                })),
+                right: arena.alloc(Node::Expr(Expr::Number(34))),
             }))
         );
     }
@@ -295,16 +305,15 @@ mod tests {
 
         let output = parse_expr_binary(&arena, &tokens, 0);
 
-        assert!(output.is_ok(), "Function failed for no reason.");
         assert_eq!(
-            output.unwrap().0,
+            output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: TokenType::Operator("+".to_string()),
-                left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
-                right: Some(arena.alloc(Node::Expr(Expr::Unary {
+                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                right: arena.alloc(Node::Expr(Expr::Unary {
                     op: TokenType::Operator("-".to_string()),
-                    expr: Some(arena.alloc(Node::Expr(Expr::Number(34))))
-                }))),
+                    expr: arena.alloc(Node::Expr(Expr::Number(34)))
+                })),
             }))
         );
     }
@@ -344,17 +353,16 @@ mod tests {
 
         let output = parse_expr_binary(&arena, &tokens, 0);
 
-        assert!(output.is_ok(), "Function failed for no reason.");
         assert_eq!(
-            output.unwrap().0,
+            output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: TokenType::Operator("+".to_string()),
-                left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
-                right: Some(arena.alloc(Node::Expr(Expr::Binary {
+                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                right: arena.alloc(Node::Expr(Expr::Binary {
                     op: TokenType::Operator("*".to_string()),
-                    left: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
-                    right: Some(arena.alloc(Node::Expr(Expr::Number(56)))),
-                }))),
+                    left: arena.alloc(Node::Expr(Expr::Number(34))),
+                    right: arena.alloc(Node::Expr(Expr::Number(56))),
+                })),
             }))
         );
     }
@@ -402,17 +410,16 @@ mod tests {
 
         let output = parse_expr_binary(&arena, &tokens, 0);
 
-        assert!(output.is_ok(), "Function failed for no reason.");
         assert_eq!(
-            output.unwrap().0,
+            output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: TokenType::Operator("*".to_string()),
-                left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
-                right: Some(arena.alloc(Node::Expr(Expr::Binary {
+                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                right: arena.alloc(Node::Expr(Expr::Binary {
                     op: TokenType::Operator("+".to_string()),
-                    left: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
-                    right: Some(arena.alloc(Node::Expr(Expr::Number(56)))),
-                }))),
+                    left: arena.alloc(Node::Expr(Expr::Number(34))),
+                    right: arena.alloc(Node::Expr(Expr::Number(56))),
+                })),
             }))
         );
     }
@@ -476,21 +483,69 @@ mod tests {
 
         let output = parse_expr_binary(&arena, &tokens, 0);
 
-        assert!(output.is_ok(), "Function failed for no reason.");
         assert_eq!(
-            output.unwrap().0,
+            output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: TokenType::Operator("*".to_string()),
-                left: Some(arena.alloc(Node::Expr(Expr::Binary {
+                left: arena.alloc(Node::Expr(Expr::Binary {
                     op: TokenType::Operator("+".to_string()),
-                    left: Some(arena.alloc(Node::Expr(Expr::Number(12)))),
-                    right: Some(arena.alloc(Node::Expr(Expr::Number(34)))),
-                }))),
-                right: Some(arena.alloc(Node::Expr(Expr::Binary {
+                    left: arena.alloc(Node::Expr(Expr::Number(12))),
+                    right: arena.alloc(Node::Expr(Expr::Number(34))),
+                })),
+                right: arena.alloc(Node::Expr(Expr::Binary {
                     op: TokenType::Operator("+".to_string()),
-                    left: Some(arena.alloc(Node::Expr(Expr::Number(56)))),
-                    right: Some(arena.alloc(Node::Expr(Expr::Number(78)))),
-                }))),
+                    left: arena.alloc(Node::Expr(Expr::Number(56))),
+                    right: arena.alloc(Node::Expr(Expr::Number(78))),
+                })),
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_expr_binary_test7() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::Number(2),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("**".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(3),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("**".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(4),
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr_binary(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: TokenType::Operator("**".to_string()),
+                left: arena.alloc(Node::Expr(Expr::Number(2))),
+                right: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("**".to_string()),
+                    left: arena.alloc(Node::Expr(Expr::Number(3))),
+                    right: arena.alloc(Node::Expr(Expr::Number(4))),
+                }))
             }))
         );
     }
