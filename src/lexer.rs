@@ -181,7 +181,7 @@ fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Opti
 pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
-        "inspect", "export", "import", "or", "default", "move", "for", "foreach", "in", "panic",
+        "import", "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield",
     ];
     let operators = [
         "->", "?", "+", "-", "*", "/", "..", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">",

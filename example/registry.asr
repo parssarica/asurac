@@ -1,0 +1,14 @@
+pub enum RegError : i32 {
+    NOT_FOUND = 404,
+    BUSY = 503
+}
+
+pub struct Item {
+    pub id: i32;
+}
+
+pub fn get_item(id: i32) -> result<Item*, RegError> {
+    if (id == -1) return RegError.BUSY;
+    if (id == 0)  return null; // Returns null as the success value
+    return new Item { id: id };
+}

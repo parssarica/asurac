@@ -1,65 +1,78 @@
-// Enums remain integer-only
-enum MemoryError : i32 {
-    SUCCESS = 0,
-    OUT_OF_MEMORY = 1,
-    FRAGMENTED = 2
-}
+const reg: mod = import("registry.asr");
 
-struct Task {
-    id: i32;
-    priority: i32;
-}
+// A function demonstrating the 'try' keyword
+fn initialize_subsystem(code: i32) -> result<i32, reg.RegError> {
+    // 'try' expands to:
+    // attempt get_item(code) { value(v) => v, fail(e) => return e, null => return null }
+    const item: reg.Item* = try reg.get_item(code);
 
-fn create_task(id: i32) -> result<Task*, MemoryError> {
-    if (id < 0) return MemoryError.FRAGMENTED;
-    return new Task { id: id, priority: 1 };
+    defer free item;
+    return item->id;
 }
 
 fn main() -> i32 {
     const STDOUT: i32 = 1;
 
-    // 1. Prefix '!' as the shorthand for 'ensure'
-    // This will panic with a default message if the result is a fail(e) or null.
-    const my_task: Task* = !create_task(101);
-    defer free my_task;
+    // 1. Value or Panic / Value or Default
+    // These are concise inline unwrappers
+    const input: i32? = null;
+    const count: i32 = input value or default 10;
+    const force: i32 = input value or panic "Required count missing!";
 
-    // 2. Unwrapping with fallback
-    const opt_val: i32? = null;
-    const final_val: i32 = opt_val value or default -1;
-
-    // 3. Memory Management: local new & move
-    mut temp_node: Task* = new Task { id: 5, priority: 10 };
-    const secure_node: Task* = move temp_node; // temp_node is now null
-    defer free secure_node;
-
-    const fast_buffer: i8* = local new i8[64]; // Automatic cleanup, no free needed
-
-    // 4. Loops: for vs foreach
-    const scores: [3]i32 = [88, 92, 75];
-
-    // Standard C-style
-    for (mut i: i32 = 0; i < 3; i++) {
-        if (scores[i] < 80) continue;
-        printfln("Score %d passed.", i);
-    }
-
-    // Collection iterator
-    foreach (s: i32 in scores) {
-        printfln("Processing score: %d", s);
-    }
-
-    // 5. Inspect for Manual Handling
-    const (res, err): (Task?, i32) = (null, MemoryError.SUCCESS);
-    inspect (err) {
-        value(ok) => println("Error check passed."),
-        fail(e)   => printfln("Fatal Error: %d", e)
+    // 2. The 'try' keyword in action
+    // Since initialize_subsystem returns a result, we handle it here
+    const status: i32 = attempt initialize_subsystem(101) {
+        value(v) => v,
+        fail(e)  => {
+            printfln("Subsystem failed with error: %d", e);
+            yield -1;
+        },
+        null => {
+            println("Subsystem returned nothing.");
+            yield 0;
+        }
     };
 
-    // 6. Slices
-    const score_view: [:]i32 = scores[0..2];
+    // 3. Pointer Dereferencing and Member Access
+    mut task_ptr: reg.Item* = new reg.Item { id: 77 };
 
-    // 7. Syscall
-    syscall(1, STDOUT, "Asura Core Optimized.\n", 22);
+    // Using -> for member access
+    task_ptr->id = 88;
+
+    // Using * for value dereferencing
+    const task_copy: reg.Item = *task_ptr;
+    defer free task_ptr;
+
+    // 4. Move Semantics
+    mut buffer: []i8 = new [128]i8;
+    const shared_buffer: []i8 = move buffer; // buffer is now null
+    defer free shared_buffer;
+
+    // 5. Memory: local new
+    // Scoped to main, automatic cleanup
+    const temp_node: reg.Item* = local new reg.Item { id: 1 };
+
+    // 6. Iteration: foreach and for
+    const data: [3]i32 = [5, 10, 15];
+    foreach (val: i32 in data) {
+        if (val == status) break;
+    }
+
+    for (mut i: i32 = 0; i < 3; i++) {
+        printfln("Index %d: %d", i, data[i]);
+    }
+
+    // 7. Branching: match and if
+    const label: string = if (status > 0) "Active" else "Inactive";
+
+    match (status) {
+        -1 => println("State: Error"),
+        0  => println("State: Empty"),
+        _  => printfln("State: %s", label)
+    };
+
+    // 8. Syscall
+    syscall(1, STDOUT, "Asura Full Feature Test Complete\n", 33);
 
     return 0;
 }
