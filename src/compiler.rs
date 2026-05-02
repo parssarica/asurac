@@ -1,4 +1,5 @@
 use crate::{lexer, parser, CodePlace};
+use typed_arena::Arena;
 
 pub enum CompileError {
     Lexer((lexer::LexerError, CodePlace)),
@@ -11,7 +12,9 @@ pub fn compile(file: &str) -> Result<(), Vec<CompileError>> {
         Err(x) => return Err(x.into_iter().map(|e| CompileError::Lexer(e)).collect()),
     };
 
-    let _asttrees = match parser::parse(&tokens) {
+    let arena = Arena::new();
+
+    let _asttrees = match parser::parse(&arena, &tokens) {
         Ok(n) => n,
         Err(x) => return Err(x.into_iter().map(|e| CompileError::Parser(e)).collect()),
     };

@@ -36,12 +36,25 @@ pub enum LexerError {
 }
 
 impl Token {
-    pub fn get_str(&self) -> &str {
+    pub fn get_str(&self) -> String {
         match self.toktype {
-            TokenType::Operator(ref x) => x,
-            TokenType::LeftParanthesis => "(",
-            TokenType::RightParanthesis => ")",
-            _ => unreachable!(),
+            TokenType::Ident(ref s) => s.to_string(),
+            TokenType::Keyword(ref s) => s.to_string(),
+            TokenType::Operator(ref s) => s.to_string(),
+            TokenType::Number(n) => format!("{}", n),
+            TokenType::StrLiteral(ref n) => String::from_utf8_lossy(n).to_string(),
+            TokenType::Colon => ":".to_string(),
+            TokenType::Semicolon => ";".to_string(),
+            TokenType::LeftParanthesis => "(".to_string(),
+            TokenType::RightParanthesis => ")".to_string(),
+            TokenType::LeftSquareBracket => "[".to_string(),
+            TokenType::RightSquareBracket => "]".to_string(),
+            TokenType::LeftCurlyBracket => "{".to_string(),
+            TokenType::RightCurlyBracket => "}".to_string(),
+            TokenType::Comma => ",".to_string(),
+            TokenType::Arrow => "->".to_string(),
+            TokenType::FatArrow => "=>".to_string(),
+            TokenType::Undefined => unreachable!(),
         }
     }
 }
