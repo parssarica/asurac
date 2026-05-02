@@ -113,7 +113,7 @@ fn parse_expr_group<'a>(
     arena: &'a Arena<Node<'a>>,
     tokens: &[Token],
 ) -> Result<(&'a Node<'a>, usize), (ParserError, CodePlace)> {
-    let (output, tok_prog) = parse_expr_binary(arena, tokens, 0)?;
+    let (output, tok_prog) = parse_expr(arena, tokens, 0)?;
 
     if tokens[tok_prog].get_str() != ")" {
         return Err((ParserError::UnexpectedToken, tokens[tok_prog].place.clone()));
@@ -122,7 +122,7 @@ fn parse_expr_group<'a>(
     Ok((output, tok_prog + 1))
 }
 
-fn parse_expr_binary<'a>(
+fn parse_expr<'a>(
     arena: &'a Arena<Node<'a>>,
     tokens: &[Token],
     min_bp: u8,
@@ -167,7 +167,7 @@ fn parse_expr_binary<'a>(
 
         i += 1;
 
-        let (right, tok_prog) = parse_expr_binary(
+        let (right, tok_prog) = parse_expr(
             arena,
             &tokens[i..],
             if is_right_associative(tok_str) {
@@ -194,7 +194,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_expr_binary_test1() {
+    fn parse_expr_test1() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -218,7 +218,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_expr_binary_test2() {
+    fn parse_expr_test2() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -259,7 +259,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_expr_binary_test3() {
+    fn parse_expr_test3() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -303,7 +303,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_expr_binary_test4() {
+    fn parse_expr_test4() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -351,7 +351,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_expr_binary_test5() {
+    fn parse_expr_test5() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -408,7 +408,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_expr_binary_test6() {
+    fn parse_expr_test6() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -481,7 +481,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_expr_binary_test7() {
+    fn parse_expr_test7() {
         let place = CodePlace {
             beginline: 0,
             begincol: None,
@@ -534,7 +534,7 @@ mod tests {
             },
         ];
 
-        let output = parse_expr_binary(&arena, &tokens, 0);
+        let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
