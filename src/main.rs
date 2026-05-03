@@ -56,6 +56,9 @@ fn main() {
                 parser::ParserError::NoToken => {
                     println!("No token found at line {}.", e.1.beginline)
                 }
+                parser::ParserError::UnclosedParenthesis => {
+                    println!("Unclosed Parenthesis found at line {}.", e.1.beginline)
+                }
             },
         });
         std::process::exit(1);
