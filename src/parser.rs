@@ -180,6 +180,23 @@ fn parse_variable<'a>(
         )?;
         tok_prog += expr.1;
         val = Some(expr.0);
+
+        match tokens
+            .get(tok_prog)
+            .ok_or(vec![(
+                ParserError::NoToken,
+                tokens[tok_prog - 1].place.clone(),
+            )])?
+            .toktype
+        {
+            TokenType::Semicolon => (),
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[tok_prog].place.clone(),
+                )])
+            }
+        }
     }
 
     let final_ast = if is_mutable {
