@@ -677,6 +677,67 @@ mod tests {
     }
 
     #[test]
+    fn parse_expr_test8() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::Number(2),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("*".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(3),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("+".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(4),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("/".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(2),
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: TokenType::Operator("+".to_string()),
+                left: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("*".to_string()),
+                    left: arena.alloc(Node::Expr(Expr::Number(2))),
+                    right: arena.alloc(Node::Expr(Expr::Number(3))),
+                })),
+                right: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("/".to_string()),
+                    left: arena.alloc(Node::Expr(Expr::Number(4))),
+                    right: arena.alloc(Node::Expr(Expr::Number(2))),
+                }))
+            }))
+        );
+    }
+
+    #[test]
     fn parse_variable_test1() {
         let place = CodePlace {
             beginline: 0,
