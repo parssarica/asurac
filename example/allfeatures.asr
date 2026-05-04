@@ -1,78 +1,101 @@
-const reg: mod = import("registry.asr");
+const util: mod = import("utils.asr");
 
-// A function demonstrating the 'try' keyword
-fn initialize_subsystem(code: i32) -> result<i32, reg.RegError> {
-    // 'try' expands to:
-    // attempt get_item(code) { value(v) => v, fail(e) => return e, null => return null }
-    const item: reg.Item* = try reg.get_item(code);
+pub struct Container {
+    pub id: i32;
+    pub data: vec<string>;
+}
 
-    defer free item;
-    return item->id;
+fn process_registry(id: i32) -> result<Container*, i32> {
+    if (id < 0) return 403;
+    
+    mut c: Container* = new Container { 
+        id: id, 
+        data: new vec<string> 
+    };
+    c->data.push("Init");
+    return c;
 }
 
 fn main() -> i32 {
     const STDOUT: i32 = 1;
 
-    // 1. Value or Panic / Value or Default
-    // These are concise inline unwrappers
-    const input: i32? = null;
-    const count: i32 = input value or default 10;
-    const force: i32 = input value or panic "Required count missing!";
+    // --- 1. LOOPS ---
+    
+    // While Loop: Conditional iteration
+    mut counter: i32 = 0;
+    while (counter < 2) {
+        printfln("While count: %d", counter);
+        counter++;
+    }
 
-    // 2. The 'try' keyword in action
-    // Since initialize_subsystem returns a result, we handle it here
-    const status: i32 = attempt initialize_subsystem(101) {
-        value(v) => v,
-        fail(e)  => {
-            printfln("Subsystem failed with error: %d", e);
-            yield -1;
-        },
-        null => {
-            println("Subsystem returned nothing.");
-            yield 0;
+    // Foreach Loop: Collection/Iterator iteration
+    const numbers: [3]i32 = [10, 20, 30];
+    foreach (n: i32 in numbers) {
+        printfln("Foreach item: %d", n);
+    }
+
+    // For Loop: Standard C-style index iteration
+    // whitespace is ignored, semicolons are mandatory
+    for (mut i: i32 = 0; i < 3; i++;) {
+        printfln("Standard for index: %d", i);
+    }
+
+    // --- 2. MEMORY MANAGEMENT ---
+    
+    // Prefix '!' (Ensure) handles the Result from process_registry
+    mut box: Container* = !process_registry(101); 
+    
+    // Move ownership: box becomes null, owner takes responsibility
+    mut owner: Container* = move box; 
+    defer {
+        free owner->data; // Deep free for vector
+        free owner;       // Free struct
+    }
+
+    // local new: Stack-allocated, auto-cleanup, cannot be moved/returned
+    const temp_point: util.Point* = local new util.Point { x: 5, y: 10 };
+
+    // --- 3. VECTORS & POINTERS ---
+    
+    owner->data.push("Asura");
+    owner->data[1] = "Language"; // Direct index (panics if OOB)
+    
+    // Member access via -> and dereference via *
+    const id_val: i32 = (*owner).id;
+    const next_x: i32 = temp_point->x + 5;
+
+    // --- 4. SAFETY & BRANCHING ---
+    
+    // Attempt Expression: Universal unwrap for Optionals/Results
+    const state_opt: util.State? = util.get_initial_state(true);
+    const current_state: util.State = attempt state_opt {
+        value(s) => s,
+        null     => {
+            println("No state found.");
+            yield util.State.OFF;
         }
     };
 
-    // 3. Pointer Dereferencing and Member Access
-    mut task_ptr: reg.Item* = new reg.Item { id: 77 };
+    // Value or Panic / Default
+    const forced: string = owner->data.get(0) value or panic "Critical OOB";
+    const fallback: string = owner->data.get(99) value or default "None";
 
-    // Using -> for member access
-    task_ptr->id = 88;
-
-    // Using * for value dereferencing
-    const task_copy: reg.Item = *task_ptr;
-    defer free task_ptr;
-
-    // 4. Move Semantics
-    mut buffer: []i8 = new [128]i8;
-    const shared_buffer: []i8 = move buffer; // buffer is now null
-    defer free shared_buffer;
-
-    // 5. Memory: local new
-    // Scoped to main, automatic cleanup
-    const temp_node: reg.Item* = local new reg.Item { id: 1 };
-
-    // 6. Iteration: foreach and for
-    const data: [3]i32 = [5, 10, 15];
-    foreach (val: i32 in data) {
-        if (val == status) break;
-    }
-
-    for (mut i: i32 = 0; i < 3; i++) {
-        printfln("Index %d: %d", i, data[i]);
-    }
-
-    // 7. Branching: match and if
-    const label: string = if (status > 0) "Active" else "Inactive";
-
-    match (status) {
-        -1 => println("State: Error"),
-        0  => println("State: Empty"),
-        _  => printfln("State: %s", label)
+    // Match and If Expressions
+    const status_label: string = match (current_state) {
+        util.State.ON  => "Running",
+        util.State.OFF => "Idle",
+        _              => "Error"
     };
 
-    // 8. Syscall
-    syscall(1, STDOUT, "Asura Full Feature Test Complete\n", 33);
+    const is_valid: bool = if (id_val > 100) true else false;
+
+    // --- 5. OPERATORS & SYSCALLS ---
+    
+    const p1: util.Point = util.Point { x: 1, y: 1 };
+    const p2: util.Point = util.Point { x: 2, y: 2 };
+    const p3: util.Point = p1 + p2; // Custom operator +
+
+    syscall(1, STDOUT, "Asura Core Test Success.\n", 26);
 
     return 0;
 }

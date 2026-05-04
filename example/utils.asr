@@ -1,0 +1,19 @@
+pub enum State : i32 {
+    OFF = 0,
+    ON = 1,
+    ERROR = 2
+}
+
+pub struct Point {
+    pub x: i32;
+    pub y: i32;
+
+    pub operator +(other: Point) -> Point {
+        return Point { x: self.x + other.x, y: self.y + other.y };
+    }
+}
+
+pub fn get_initial_state(active: bool) -> State? {
+    if (active) return State.ON;
+    return null;
+}
