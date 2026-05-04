@@ -50,6 +50,7 @@ pub enum Expr<'a> {
     Number(u64),
     Ident(String),
     StrLiteral(Vec<u8>),
+    Tuple(Vec<&'a Node<'a>>),
     Binary {
         op: TokenType,
         left: &'a Node<'a>,
@@ -574,9 +575,44 @@ fn parse_expr_group<'a>(
     arena: &'a Arena<Node<'a>>,
     tokens: &[Token],
 ) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
-    let (output, tok_prog) = parse_expr(arena, tokens, 0)?;
+    let (mut output, mut tok_prog) = parse_expr(arena, tokens, 0)?;
+    let tok_str = tokens[tok_prog].get_str();
+    let mut tuple_items = Vec::new();
 
-    if tokens[tok_prog].get_str() != ")" {
+    if tok_str == "," {
+        tuple_items.push(output);
+        tok_prog += 1;
+        while tokens
+            .get(tok_prog)
+            .ok_or(vec![(
+                ParserError::NoToken,
+                tokens[tok_prog - 1].place.clone(),
+            )])?
+            .get_str()
+            != ")"
+        {
+            // let Some(range) = tokens.get(tok_prog..) else {
+            //     tok_prog += 1;
+            //     continue;
+            // };
+            let (exproutput, tok_prog2) = parse_expr(arena, &tokens[tok_prog..], 0)?;
+            tok_prog += tok_prog2;
+            if let Some(x) = tokens.get(tok_prog) {
+                if x.toktype == TokenType::Comma {
+                    tok_prog += 1;
+                }
+            } else {
+                return Err(vec![(
+                    ParserError::NoToken,
+                    tokens[tok_prog - 1].place.clone(),
+                )]);
+            }
+
+            tuple_items.push(exproutput);
+        }
+
+        output = arena.alloc(Node::Expr(Expr::Tuple(tuple_items)));
+    } else if tok_str != ")" {
         return Err(vec![(
             ParserError::UnexpectedToken,
             tokens[tok_prog].place.clone(),
@@ -1084,6 +1120,59 @@ mod tests {
                     right: arena.alloc(Node::Expr(Expr::Number(2))),
                 }))
             }))
+        );
+    }
+
+    #[test]
+    fn parse_expr_test9() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::LeftParanthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(1),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Comma,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(2),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Comma,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(3),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightParanthesis,
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Tuple(vec![
+                arena.alloc(Node::Expr(Expr::Number(1))),
+                arena.alloc(Node::Expr(Expr::Number(2))),
+                arena.alloc(Node::Expr(Expr::Number(3)))
+            ])))
         );
     }
 
