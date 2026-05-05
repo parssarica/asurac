@@ -15,8 +15,8 @@ pub enum TokenType {
     StrLiteral(Vec<u8>),
     Colon,
     Semicolon,
-    LeftParanthesis,
-    RightParanthesis,
+    LeftParenthesis,
+    RightParenthesis,
     LeftSquareBracket,
     RightSquareBracket,
     LeftCurlyBracket,
@@ -45,8 +45,8 @@ impl Token {
             TokenType::StrLiteral(ref n) => String::from_utf8_lossy(n).to_string(),
             TokenType::Colon => ":".to_string(),
             TokenType::Semicolon => ";".to_string(),
-            TokenType::LeftParanthesis => "(".to_string(),
-            TokenType::RightParanthesis => ")".to_string(),
+            TokenType::LeftParenthesis => "(".to_string(),
+            TokenType::RightParenthesis => ")".to_string(),
             TokenType::LeftSquareBracket => "[".to_string(),
             TokenType::RightSquareBracket => "]".to_string(),
             TokenType::LeftCurlyBracket => "{".to_string(),
@@ -356,11 +356,11 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                     i += 1;
                 }
                 '(' => {
-                    token = TokenType::LeftParanthesis;
+                    token = TokenType::LeftParenthesis;
                     i += 1;
                 }
                 ')' => {
-                    token = TokenType::RightParanthesis;
+                    token = TokenType::RightParenthesis;
                     i += 1;
                 }
                 '[' => {

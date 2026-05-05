@@ -126,7 +126,7 @@ fn parse_function<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[1].place.clone())])?
         .toktype
     {
-        TokenType::LeftParanthesis => (),
+        TokenType::LeftParenthesis => (),
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -143,7 +143,7 @@ fn parse_function<'a>(
                 tokens[tokprog - 1].place.clone()
             )])?
             .toktype,
-        TokenType::RightParanthesis
+        TokenType::RightParenthesis
     ) {
         let argname = match tokens[tokprog].toktype {
             TokenType::Ident(ref s) => s.to_string(),
@@ -385,7 +385,7 @@ fn parse_while<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
         .toktype
     {
-        TokenType::LeftParanthesis => (),
+        TokenType::LeftParenthesis => (),
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -442,7 +442,7 @@ fn parse_for<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
         .toktype
     {
-        TokenType::LeftParanthesis => (),
+        TokenType::LeftParenthesis => (),
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -573,7 +573,7 @@ fn parse_for<'a>(
         )])?
         .toktype
     {
-        TokenType::RightParanthesis => (),
+        TokenType::RightParenthesis => (),
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -833,18 +833,20 @@ fn parse_expr<'a>(
         TokenType::StrLiteral(ref x) => arena.alloc(Node::Expr(Expr::StrLiteral(x.to_vec()))),
         TokenType::Operator(ref x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
             op: tokens[0].toktype.clone(),
-            expr: match tokens.get(1) {
-                Some(x) => match x.toktype {
-                    TokenType::Number(n) => {
-                        i += 1;
-                        arena.alloc(Node::Expr(Expr::Number(n)))
-                    }
-                    _ => return Err(vec![(ParserError::NoNumberToken, tokens[1].place.clone())]),
-                },
-                None => return Err(vec![(ParserError::NoToken, tokens[0].place.clone())]),
+            expr: {
+                let (expr, tokprog) = parse_expr(
+                    arena,
+                    tokens
+                        .get(1..)
+                        .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?,
+                    operator_precedence("PREFIX"),
+                )?;
+                i += tokprog;
+
+                expr
             },
         })),
-        TokenType::LeftParanthesis => {
+        TokenType::LeftParenthesis => {
             let (l, tok_prog) = parse_expr_group(arena, &tokens[1..])?;
             i += tok_prog;
 
@@ -1098,7 +1100,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1114,7 +1116,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
         ];
@@ -1147,7 +1149,7 @@ mod tests {
 
         let tokens: Vec<Token> = vec![
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1163,7 +1165,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1171,7 +1173,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1187,7 +1189,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
         ];
@@ -1334,7 +1336,7 @@ mod tests {
 
         let tokens: Vec<Token> = vec![
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1358,7 +1360,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
         ];
@@ -1372,6 +1374,58 @@ mod tests {
                 arena.alloc(Node::Expr(Expr::Number(2))),
                 arena.alloc(Node::Expr(Expr::Number(3)))
             ])))
+        );
+    }
+
+    #[test]
+    fn parse_expr_test10() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = vec![
+            Token {
+                toktype: TokenType::Operator("-".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::LeftParenthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(1),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Operator("+".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Number(2),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightParenthesis,
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Unary {
+                op: TokenType::Operator("-".to_string()),
+                expr: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator("+".to_string()),
+                    left: arena.alloc(Node::Expr(Expr::Number(1))),
+                    right: arena.alloc(Node::Expr(Expr::Number(2))),
+                })),
+            })),
         );
     }
 
@@ -1503,11 +1557,11 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1553,11 +1607,11 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1611,7 +1665,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1627,7 +1681,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1673,7 +1727,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1689,7 +1743,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1739,7 +1793,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1755,7 +1809,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1799,7 +1853,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1851,7 +1905,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1905,7 +1959,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1921,7 +1975,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -1963,7 +2017,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -2003,7 +2057,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -2053,7 +2107,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::LeftParanthesis,
+                toktype: TokenType::LeftParenthesis,
                 place: place.clone(),
             },
             Token {
@@ -2081,7 +2135,7 @@ mod tests {
                 place: place.clone(),
             },
             Token {
-                toktype: TokenType::RightParanthesis,
+                toktype: TokenType::RightParenthesis,
                 place: place.clone(),
             },
             Token {
