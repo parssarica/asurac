@@ -1,4 +1,4 @@
-use crate::lexer::{Token, TokenType};
+use crate::lexer::{lexer, Token, TokenType};
 use crate::CodePlace;
 use typed_arena::Arena;
 
@@ -159,7 +159,7 @@ fn parse_function<'a>(
             .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place.clone())])?
             .toktype
         {
-            TokenType::Semicolon => (),
+            TokenType::Colon => (),
             _ => {
                 return Err(vec![(
                     ParserError::UnexpectedToken,
@@ -1033,28 +1033,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test1() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Number(12),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(34),
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("12 + 34").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1070,32 +1051,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test2() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Operator("-".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(12),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(34),
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("-12 + 34").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1114,32 +1072,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test3() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Number(12),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("-".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(34),
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("12 + -34").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1158,36 +1093,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test4() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Number(12),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(34),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("*".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(56),
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("12 + 34 * 56").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1207,44 +1115,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test5() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Number(12),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("*".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(34),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(56),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("12 * (34 + 56)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1264,60 +1137,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test6() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(12),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(34),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("*".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(56),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(78),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("(12 + 34) * (56 + 78)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1341,36 +1163,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test7() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Number(2),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("**".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(3),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("**".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(4),
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("2 ** 3 ** 4").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1390,44 +1185,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test8() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Number(2),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("*".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(3),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(4),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("/".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(2),
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("2 * 3 + 4 / 2").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1451,44 +1211,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test9() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(1),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Comma,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(2),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Comma,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(3),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("(1, 2, 3)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1504,40 +1229,9 @@ mod tests {
 
     #[test]
     fn parse_expr_test10() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Operator("-".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(1),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(2),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("-(1 + 2)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -1556,44 +1250,9 @@ mod tests {
 
     #[test]
     fn parse_variable_test1() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::Keyword("const".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("x".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Colon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i32".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("=".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(314),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("const x: i32 = 314;").unwrap();
 
         let output = parse_variable(&arena, &tokens);
 
@@ -1609,40 +1268,9 @@ mod tests {
 
     #[test]
     fn parse_group_test1() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = vec![
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("x".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("=".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(314),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens: Vec<Token> = lexer("{x = 314;}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -1664,40 +1292,9 @@ mod tests {
 
     #[test]
     fn parse_function_test1() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("fn".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("main".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("fn main() {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -1714,48 +1311,9 @@ mod tests {
 
     #[test]
     fn parse_function_test2() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("fn".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("main".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Arrow,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i32".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("fn main() -> i32 {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -1772,52 +1330,9 @@ mod tests {
 
     #[test]
     fn parse_function_test3() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("fn".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("main".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("x".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i32".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("fn main(x: i32) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -1834,60 +1349,9 @@ mod tests {
 
     #[test]
     fn parse_function_test4() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("fn".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("main".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("x".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i32".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Arrow,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i32".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("fn main(x: i32) -> i32 {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -1904,48 +1368,9 @@ mod tests {
 
     #[test]
     fn parse_while_test1() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("while".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("x".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("<".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(10),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("while(x < 10) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -1964,84 +1389,9 @@ mod tests {
 
     #[test]
     fn parse_for_test1() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("for".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("=".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(0),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("<".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(10),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+=".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(1),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("for(i = 0; i < 10; i += 1;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2070,48 +1420,9 @@ mod tests {
 
     #[test]
     fn parse_for_test2() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("for".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("for(;;;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2128,72 +1439,9 @@ mod tests {
 
     #[test]
     fn parse_for_test3() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("for".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("=".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(0),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("+=".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(1),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("for(i = 0;; i += 1;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2218,60 +1466,9 @@ mod tests {
 
     #[test]
     fn parse_for_test4() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("for".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Operator("<".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Number(10),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Semicolon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("for(;i < 10;;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2292,56 +1489,9 @@ mod tests {
 
     #[test]
     fn parse_foreach_test() {
-        let place = CodePlace {
-            beginline: 0,
-            begincol: None,
-            endline: None,
-            endcol: None,
-        };
         let arena = Arena::new();
 
-        let tokens = vec![
-            Token {
-                toktype: TokenType::Keyword("foreach".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("n".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Colon,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("i32".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Keyword("in".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::Ident("numbers".to_string()),
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightParenthesis,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::LeftCurlyBracket,
-                place: place.clone(),
-            },
-            Token {
-                toktype: TokenType::RightCurlyBracket,
-                place: place.clone(),
-            },
-        ];
+        let tokens = lexer("foreach(n: i32 in numbers) {}").unwrap();
 
         let output = parse_foreach(&arena, &tokens);
 

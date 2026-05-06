@@ -195,6 +195,7 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
         "import", "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield",
+        "while",
     ];
     let operators = [
         "->", "?", "+", "-", "*", "/", "..", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">",
