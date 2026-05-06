@@ -75,7 +75,6 @@ pub enum Expr<'a> {
 #[derive(Debug)]
 pub enum ParserError {
     UnexpectedToken,
-    NoNumberToken,
     NoToken,
     UnclosedParenthesis,
 }
@@ -620,6 +619,132 @@ fn parse_for<'a>(
     ))
 }
 
+fn parse_foreach<'a>(
+    arena: &'a Arena<Node<'a>>,
+    tokens: &[Token],
+) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+    match tokens
+        .get(1)
+        .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
+        .toktype
+    {
+        TokenType::LeftParenthesis => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[1].place.clone(),
+            )])
+        }
+    }
+
+    let var = match tokens
+        .get(2)
+        .ok_or(vec![(ParserError::NoToken, tokens[1].place.clone())])?
+        .toktype
+    {
+        TokenType::Ident(ref s) => s.to_string(),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[2].place.clone(),
+            )])
+        }
+    };
+
+    match tokens
+        .get(3)
+        .ok_or(vec![(ParserError::NoToken, tokens[2].place.clone())])?
+        .toktype
+    {
+        TokenType::Colon => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[3].place.clone(),
+            )])
+        }
+    }
+
+    let vartype = match tokens
+        .get(4)
+        .ok_or(vec![(ParserError::NoToken, tokens[3].place.clone())])?
+        .toktype
+    {
+        TokenType::Ident(ref s) => s.to_string(),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[4].place.clone(),
+            )])
+        }
+    };
+
+    match tokens
+        .get(5)
+        .ok_or(vec![(ParserError::NoToken, tokens[4].place.clone())])?
+        .toktype
+    {
+        TokenType::Keyword(ref s) if s == "in" => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[5].place.clone(),
+            )])
+        }
+    }
+
+    let (iter, tokprog_iter) = parse_expr(
+        arena,
+        tokens
+            .get(6..)
+            .ok_or(vec![(ParserError::NoToken, tokens[5].place.clone())])?,
+        0,
+    )?;
+
+    match tokens
+        .get(tokprog_iter + 6)
+        .ok_or(vec![(
+            ParserError::NoToken,
+            tokens[tokprog_iter + 5].place.clone(),
+        )])?
+        .toktype
+    {
+        TokenType::RightParenthesis => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[6].place.clone(),
+            )])
+        }
+    }
+
+    let (expr, tokprog) = match tokens
+        .get(tokprog_iter + 7)
+        .ok_or(vec![(
+            ParserError::NoToken,
+            tokens[tokprog_iter + 6].place.clone(),
+        )])?
+        .toktype
+    {
+        TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog_iter + 7..], 0)?,
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog_iter + 7].place.clone(),
+            )])
+        }
+    };
+
+    let finalast = arena.alloc(Node::Stmt(Stmt::Foreach {
+        variable: var,
+        vartype: vartype,
+        iter: iter,
+        body: expr,
+    }));
+
+    Ok((finalast, tokprog + tokprog_iter + 7))
+}
+
 fn parse_stmt_group<'a>(
     arena: &'a Arena<Node<'a>>,
     tokens: &[Token],
@@ -647,13 +772,13 @@ fn parse_stmt<'a>(
             TokenType::Keyword(ref s) if s == "fn" => parse_function(arena, &tokens[i..])?,
             TokenType::Keyword(ref s) if s == "while" => parse_while(arena, &tokens[i..])?,
             TokenType::Keyword(ref s) if s == "for" => parse_for(arena, &tokens[i..])?,
+            TokenType::Keyword(ref s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
                 (&*e, tokprog)
             }
             TokenType::RightCurlyBracket => break,
-            // TokenType::Keyword(ref s) if s == "foreach" => parse_foreach_loop(&tokens[i..])?,
             _ => {
                 let (expr, tokprog) = parse_expr(&arena, &tokens[i..], 0)?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(expr)));
@@ -2162,6 +2287,72 @@ mod tests {
                 update: None,
                 body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
             }))]
+        );
+    }
+
+    #[test]
+    fn parse_foreach_test() {
+        let place = CodePlace {
+            beginline: 0,
+            begincol: None,
+            endline: None,
+            endcol: None,
+        };
+        let arena = Arena::new();
+
+        let tokens = vec![
+            Token {
+                toktype: TokenType::Keyword("foreach".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::LeftParenthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Ident("n".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Colon,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Ident("i32".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Keyword("in".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::Ident("numbers".to_string()),
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightParenthesis,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::LeftCurlyBracket,
+                place: place.clone(),
+            },
+            Token {
+                toktype: TokenType::RightCurlyBracket,
+                place: place.clone(),
+            },
+        ];
+
+        let output = parse_foreach(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Stmt(Stmt::Foreach {
+                variable: "n".to_string(),
+                vartype: "i32".to_string(),
+                iter: arena.alloc(Node::Expr(Expr::Ident("numbers".to_string()))),
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+            }))
         );
     }
 }

@@ -50,9 +50,6 @@ fn main() {
                 parser::ParserError::UnexpectedToken => {
                     println!("Unexpected token found at line {}.", e.1.beginline)
                 }
-                parser::ParserError::NoNumberToken => {
-                    println!("No number token found at line {}.", e.1.beginline)
-                }
                 parser::ParserError::NoToken => {
                     println!("No token found at line {}.", e.1.beginline)
                 }
