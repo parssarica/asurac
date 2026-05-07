@@ -24,6 +24,7 @@ pub enum TokenType {
     Comma,
     Arrow,
     FatArrow,
+    Dot,
     Undefined,
 }
 
@@ -54,6 +55,7 @@ impl Token {
             TokenType::Comma => ",".to_string(),
             TokenType::Arrow => "->".to_string(),
             TokenType::FatArrow => "=>".to_string(),
+            TokenType::Dot => ".".to_string(),
             TokenType::Undefined => unreachable!(),
         }
     }
@@ -382,6 +384,10 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                 }
                 ',' => {
                     token = TokenType::Comma;
+                    i += 1;
+                }
+                '.' => {
+                    token = TokenType::Dot;
                     i += 1;
                 }
                 _ if operators
@@ -896,7 +902,7 @@ mod tests {
 
     #[test]
     fn lexer_test13() {
-        let txt = "-> =>";
+        let txt = "-> => .";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -917,6 +923,15 @@ mod tests {
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(4),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::Dot,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(7),
                         endline: None,
                         endcol: None,
                     },
