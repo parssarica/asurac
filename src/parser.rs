@@ -95,6 +95,7 @@ fn operator_precedence(op: &str) -> u8 {
         "*" | "/" => 11,
         "**" => 12,
         "PREFIX" => 13,
+        "POSTFIX" => 14,
         _ => unreachable!(),
     }
 }
@@ -872,6 +873,65 @@ fn is_infix(s: &str) -> bool {
         || s == "^="
 }
 
+fn is_postfix(s: &str) -> bool {
+    s == "." || s == "(" || s == "["
+}
+
+fn parse_function_call<'a>(
+    arena: &'a Arena<Node<'a>>,
+    tokens: &[Token],
+    fnc: &'a Node<'a>,
+) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut tok_prog = 1;
+    let mut arguments: Vec<&'a Node<'a>> = Vec::new();
+    while tokens
+        .get(tok_prog)
+        .ok_or(vec![(
+            ParserError::NoToken,
+            tokens[tok_prog - 1].place.clone(),
+        )])?
+        .toktype
+        != TokenType::RightParenthesis
+    {
+        let (expr, tok_prog2) = parse_expr(
+            arena,
+            tokens
+                .get(tok_prog..)
+                .ok_or(vec![(ParserError::NoToken, tokens[tok_prog].place.clone())])?,
+            0,
+        )?;
+        match tokens
+            .get(tok_prog + tok_prog2)
+            .ok_or(vec![(
+                ParserError::NoToken,
+                tokens[tok_prog + tok_prog2 - 1].place.clone(),
+            )])?
+            .toktype
+        {
+            TokenType::Comma => (),
+            TokenType::RightParenthesis => tok_prog -= 1,
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[tok_prog + tok_prog2].place.clone(),
+                )]);
+            }
+        }
+
+        arguments.push(expr);
+        tok_prog += tok_prog2 + 1;
+    }
+    tok_prog += 1;
+
+    Ok((
+        arena.alloc(Node::Expr(Expr::Call {
+            func: fnc,
+            args: arguments,
+        })),
+        tok_prog,
+    ))
+}
+
 fn parse_expr_block<'a>(
     arena: &'a Arena<Node<'a>>,
     tokens: &[Token],
@@ -915,10 +975,6 @@ fn parse_expr_group<'a>(
             .get_str()
             != ")"
         {
-            // let Some(range) = tokens.get(tok_prog..) else {
-            //     tok_prog += 1;
-            //     continue;
-            // };
             let (exproutput, tok_prog2) = parse_expr(arena, &tokens[tok_prog..], 0)?;
             tok_prog += tok_prog2;
             if let Some(x) = tokens.get(tok_prog) {
@@ -990,10 +1046,19 @@ fn parse_expr<'a>(
             )])
         }
     };
+    let mut tok_prog;
+    let mut right;
 
     while let Some(tok) = tokens.get(i) {
-        let tok_str = tok.get_str();
-        if !is_infix(&tok_str) {
+        let tok_str = {
+            let s = tok.get_str();
+            if is_postfix(&s) {
+                "POSTFIX".to_string()
+            } else {
+                s
+            }
+        };
+        if !is_infix(&tok_str) && tok_str != "POSTFIX" {
             break;
         }
 
@@ -1005,21 +1070,32 @@ fn parse_expr<'a>(
 
         i += 1;
 
-        let (right, tok_prog) = parse_expr(
-            arena,
-            &tokens[i..],
-            if is_right_associative(&tok_str) {
-                prec - 1
-            } else {
-                prec
-            },
-        )?;
+        left = if tok_str == "POSTFIX" {
+            match tok.toktype {
+                TokenType::LeftParenthesis => {
+                    let (left_val, tok_prog2) = parse_function_call(arena, &tokens[i - 1..], left)?;
+                    tok_prog = tok_prog2;
+                    left_val
+                }
+                _ => unreachable!(),
+            }
+        } else {
+            (right, tok_prog) = parse_expr(
+                arena,
+                &tokens[i..],
+                if is_right_associative(&tok_str) {
+                    prec - 1
+                } else {
+                    prec
+                },
+            )?;
 
-        left = arena.alloc(Node::Expr(Expr::Binary {
-            op: tok.toktype.clone(),
-            left: left,
-            right: right,
-        }));
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: tok.toktype.clone(),
+                left: left,
+                right: right,
+            }))
+        };
 
         i += tok_prog;
     }
@@ -1502,6 +1578,43 @@ mod tests {
                 vartype: "i32".to_string(),
                 iter: arena.alloc(Node::Expr(Expr::Ident("numbers".to_string()))),
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_function_call_test1() {
+        let arena = Arena::new();
+
+        let tokens = lexer("foo()").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Call {
+                func: arena.alloc(Node::Expr(Expr::Ident("foo".to_string()))),
+                args: Vec::new(),
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_function_call_test2() {
+        let arena = Arena::new();
+
+        let tokens = lexer("foo(123, 456)").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Call {
+                func: arena.alloc(Node::Expr(Expr::Ident("foo".to_string()))),
+                args: vec![
+                    arena.alloc(Node::Expr(Expr::Number(123))),
+                    arena.alloc(Node::Expr(Expr::Number(456)))
+                ],
             }))
         );
     }
