@@ -1,74 +1,75 @@
 use crate::lexer::{lexer, Token, TokenType};
 use crate::CodePlace;
+use std::borrow::Cow;
 use typed_arena::Arena;
 
 #[derive(Debug, PartialEq)]
-pub enum Node<'a> {
-    Expr(Expr<'a>),
-    Stmt(Stmt<'a>),
+pub enum Node<'a, 'src> {
+    Expr(Expr<'a, 'src>),
+    Stmt(Stmt<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Stmt<'a> {
-    ExprStmt(&'a Node<'a>),
+pub enum Stmt<'a, 'src> {
+    ExprStmt(&'a Node<'a, 'src>),
     Const {
-        name: String,
-        vartype: String,
-        value: Option<&'a Node<'a>>,
+        name: &'src str,
+        vartype: &'src str,
+        value: Option<&'a Node<'a, 'src>>,
     },
     Mut {
-        name: String,
-        vartype: String,
-        value: Option<&'a Node<'a>>,
+        name: &'src str,
+        vartype: &'src str,
+        value: Option<&'a Node<'a, 'src>>,
     },
     While {
-        cond: &'a Node<'a>,
-        body: &'a Node<'a>,
+        cond: &'a Node<'a, 'src>,
+        body: &'a Node<'a, 'src>,
     },
     For {
-        init: Option<&'a Node<'a>>,
-        cond: Option<&'a Node<'a>>,
-        update: Option<&'a Node<'a>>,
-        body: &'a Node<'a>,
+        init: Option<&'a Node<'a, 'src>>,
+        cond: Option<&'a Node<'a, 'src>>,
+        update: Option<&'a Node<'a, 'src>>,
+        body: &'a Node<'a, 'src>,
     },
     Foreach {
-        variable: String,
-        vartype: String,
-        iter: &'a Node<'a>,
-        body: &'a Node<'a>,
+        variable: &'src str,
+        vartype: &'src str,
+        iter: &'a Node<'a, 'src>,
+        body: &'a Node<'a, 'src>,
     },
     FunctionDefinition {
-        name: String,
-        arguments: Vec<(String, String)>,
-        returntype: Option<String>,
-        body: &'a Node<'a>,
+        name: &'src str,
+        arguments: Vec<(&'src str, &'src str)>,
+        returntype: Option<&'src str>,
+        body: &'a Node<'a, 'src>,
     },
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Expr<'a> {
+pub enum Expr<'a, 'src> {
     Number(u64),
-    Ident(String),
-    StrLiteral(Vec<u8>),
-    Tuple(Vec<&'a Node<'a>>),
+    Ident(&'src str),
+    StrLiteral(Cow<'src, [u8]>),
+    Tuple(Vec<&'a Node<'a, 'src>>),
     Binary {
-        op: TokenType,
-        left: &'a Node<'a>,
-        right: &'a Node<'a>,
+        op: TokenType<'src>,
+        left: &'a Node<'a, 'src>,
+        right: &'a Node<'a, 'src>,
     },
     Unary {
-        op: TokenType,
-        expr: &'a Node<'a>,
+        op: TokenType<'src>,
+        expr: &'a Node<'a, 'src>,
     },
     If {
-        condition: &'a Node<'a>,
-        then: &'a Node<'a>,
-        elsebranch: Option<&'a Node<'a>>,
+        condition: &'a Node<'a, 'src>,
+        then: &'a Node<'a, 'src>,
+        elsebranch: Option<&'a Node<'a, 'src>>,
     },
-    Block(Vec<&'a Node<'a>>),
+    Block(Vec<&'a Node<'a, 'src>>),
     Call {
-        func: &'a Node<'a>,
-        args: Vec<&'a Node<'a>>,
+        func: &'a Node<'a, 'src>,
+        args: Vec<&'a Node<'a, 'src>>,
     },
 }
 
@@ -100,17 +101,17 @@ fn operator_precedence(op: &str) -> u8 {
     }
 }
 
-fn parse_function<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_function<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
     let funcname = match tokens
         .get(1)
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
         .toktype
     {
-        TokenType::Ident(ref s) => s.to_string(),
+        TokenType::Ident(s) => s,
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -118,7 +119,7 @@ fn parse_function<'a>(
             )])
         }
     };
-    let mut arguments: Vec<(String, String)> = Vec::new();
+    let mut arguments: Vec<(&'src str, &'src str)> = Vec::new();
     let mut return_type_given = true;
 
     match tokens
@@ -146,7 +147,7 @@ fn parse_function<'a>(
         TokenType::RightParenthesis
     ) {
         let argname = match tokens[tokprog].toktype {
-            TokenType::Ident(ref s) => s.to_string(),
+            TokenType::Ident(s) => s,
             _ => {
                 return Err(vec![(
                     ParserError::UnexpectedToken,
@@ -177,7 +178,7 @@ fn parse_function<'a>(
             )])?
             .toktype
         {
-            TokenType::Ident(ref s) => s.to_string(),
+            TokenType::Ident(s) => s,
             _ => {
                 return Err(vec![(
                     ParserError::UnexpectedToken,
@@ -210,7 +211,7 @@ fn parse_function<'a>(
         )])?
         .toktype
     {
-        TokenType::Ident(ref s) => Some(s.to_string()),
+        TokenType::Ident(s) => Some(s),
         _ if !return_type_given => {
             tokprog -= 1;
             None
@@ -260,12 +261,12 @@ fn parse_function<'a>(
     Ok((finalast, tokprog))
 }
 
-fn parse_variable<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_variable<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let is_mutable = match tokens[0].toktype {
-        TokenType::Keyword(ref s) if s == "mut" => true,
+        TokenType::Keyword(s) if s == "mut" => true,
         _ => false,
     };
     let mut val_provided = false;
@@ -275,7 +276,7 @@ fn parse_variable<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?)
     .toktype
     {
-        TokenType::Ident(ref s) => s.to_string(),
+        TokenType::Ident(ref s) => s,
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -303,7 +304,7 @@ fn parse_variable<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[2].place.clone())])?)
     .toktype
     {
-        TokenType::Ident(ref s) => s.to_string(),
+        TokenType::Ident(ref s) => s,
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -317,7 +318,7 @@ fn parse_variable<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[3].place.clone())])?)
     .toktype
     {
-        TokenType::Operator(ref s) if s == "=" => val_provided = true,
+        TokenType::Operator(s) if s == "=" => val_provided = true,
         TokenType::Semicolon => (),
         _ => {
             return Err(vec![(
@@ -376,10 +377,10 @@ fn parse_variable<'a>(
     Ok((final_ast, tok_prog))
 }
 
-fn parse_while<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_while<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     match tokens
         .get(1)
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
@@ -433,10 +434,10 @@ fn parse_while<'a>(
     ))
 }
 
-fn parse_for<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_for<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     match tokens
         .get(1)
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
@@ -457,7 +458,7 @@ fn parse_for<'a>(
         .toktype
     {
         TokenType::Semicolon => (None, 3),
-        TokenType::Keyword(ref x) if x == "const" || x == "mut" => {
+        TokenType::Keyword(x) if x == "const" || x == "mut" => {
             let expr = parse_variable(arena, &tokens[2..])?;
             (Some(expr.0), expr.1)
         }
@@ -620,10 +621,10 @@ fn parse_for<'a>(
     ))
 }
 
-fn parse_foreach<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_foreach<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     match tokens
         .get(1)
         .ok_or(vec![(ParserError::NoToken, tokens[0].place.clone())])?
@@ -643,7 +644,7 @@ fn parse_foreach<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[1].place.clone())])?
         .toktype
     {
-        TokenType::Ident(ref s) => s.to_string(),
+        TokenType::Ident(s) => s,
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -671,7 +672,7 @@ fn parse_foreach<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[3].place.clone())])?
         .toktype
     {
-        TokenType::Ident(ref s) => s.to_string(),
+        TokenType::Ident(s) => s,
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -685,7 +686,7 @@ fn parse_foreach<'a>(
         .ok_or(vec![(ParserError::NoToken, tokens[4].place.clone())])?
         .toktype
     {
-        TokenType::Keyword(ref s) if s == "in" => (),
+        TokenType::Keyword(s) if s == "in" => (),
         _ => {
             return Err(vec![(
                 ParserError::UnexpectedToken,
@@ -746,10 +747,10 @@ fn parse_foreach<'a>(
     Ok((finalast, tokprog + tokprog_iter + 7))
 }
 
-fn parse_stmt_group<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_stmt_group<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     parse_expr_block(
         arena,
         tokens
@@ -758,22 +759,22 @@ fn parse_stmt_group<'a>(
     )
 }
 
-fn parse_stmt<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(Vec<&'a Node<'a>>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_stmt<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(Vec<&'a Node<'a, 'src>>, usize), Vec<(ParserError, CodePlace)>> {
     let mut asts: Vec<&'a Node> = Vec::new();
     let mut i = 0;
 
     while let Some(tok) = tokens.get(i) {
         let (n, tok_prog) = match tok.toktype {
-            TokenType::Keyword(ref s) if s == "const" || s == "mut" => {
+            TokenType::Keyword(s) if s == "const" || s == "mut" => {
                 parse_variable(arena, &tokens[i..])?
             }
-            TokenType::Keyword(ref s) if s == "fn" => parse_function(arena, &tokens[i..])?,
-            TokenType::Keyword(ref s) if s == "while" => parse_while(arena, &tokens[i..])?,
-            TokenType::Keyword(ref s) if s == "for" => parse_for(arena, &tokens[i..])?,
-            TokenType::Keyword(ref s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "fn" => parse_function(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "while" => parse_while(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "for" => parse_for(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -810,10 +811,10 @@ fn parse_stmt<'a>(
     Ok((asts, i))
 }
 
-pub fn parse<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &Vec<Token>,
-) -> Result<Vec<&'a Node<'a>>, Vec<(ParserError, CodePlace)>> {
+pub fn parse<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &Vec<Token<'src>>,
+) -> Result<Vec<&'a Node<'a, 'src>>, Vec<(ParserError, CodePlace)>> {
     Ok(parse_stmt(arena, tokens)?.0)
 }
 
@@ -877,13 +878,13 @@ fn is_postfix(s: &str) -> bool {
     s == "." || s == "(" || s == "["
 }
 
-fn parse_function_call<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-    fnc: &'a Node<'a>,
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_function_call<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+    fnc: &'a Node<'a, 'src>,
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tok_prog = 1;
-    let mut arguments: Vec<&'a Node<'a>> = Vec::new();
+    let mut arguments: Vec<&'a Node<'a, 'src>> = Vec::new();
     while tokens
         .get(tok_prog)
         .ok_or(vec![(
@@ -932,10 +933,10 @@ fn parse_function_call<'a>(
     ))
 }
 
-fn parse_expr_block<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_expr_block<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let (group, tok_prog) = parse_stmt(arena, tokens)?;
 
     match tokens
@@ -955,10 +956,10 @@ fn parse_expr_block<'a>(
     Ok((arena.alloc(Node::Expr(Expr::Block(group))), tok_prog + 1))
 }
 
-fn parse_expr_group<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_expr_group<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let (mut output, mut tok_prog) = parse_expr(arena, tokens, 0)?;
     let tok_str = tokens[tok_prog].get_str();
     let mut tuple_items = Vec::new();
@@ -1002,17 +1003,17 @@ fn parse_expr_group<'a>(
     Ok((output, tok_prog + 1))
 }
 
-fn parse_expr<'a>(
-    arena: &'a Arena<Node<'a>>,
-    tokens: &[Token],
+fn parse_expr<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
     min_bp: u8,
-) -> Result<(&'a Node<'a>, usize), Vec<(ParserError, CodePlace)>> {
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut i = 1;
-    let mut left: &'a Node<'a> = match tokens[0].toktype {
-        TokenType::Number(x) => arena.alloc(Node::Expr(Expr::Number(x))),
-        TokenType::Ident(ref x) => arena.alloc(Node::Expr(Expr::Ident(x.to_string()))),
-        TokenType::StrLiteral(ref x) => arena.alloc(Node::Expr(Expr::StrLiteral(x.to_vec()))),
-        TokenType::Operator(ref x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
+    let mut left: &'a Node<'a, 'src> = match &tokens[0].toktype {
+        TokenType::Number(x) => arena.alloc(Node::Expr(Expr::Number(*x))),
+        TokenType::Ident(x) => arena.alloc(Node::Expr(Expr::Ident(x))),
+        TokenType::StrLiteral(x) => arena.alloc(Node::Expr(Expr::StrLiteral(x.clone()))),
+        TokenType::Operator(x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
             op: tokens[0].toktype.clone(),
             expr: {
                 let (expr, tokprog) = parse_expr(
@@ -1118,7 +1119,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+".to_string()),
+                op: TokenType::Operator("+"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Number(34))),
             }))
@@ -1136,9 +1137,9 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+".to_string()),
+                op: TokenType::Operator("+"),
                 left: arena.alloc(Node::Expr(Expr::Unary {
-                    op: TokenType::Operator("-".to_string()),
+                    op: TokenType::Operator("-"),
                     expr: arena.alloc(Node::Expr(Expr::Number(12)))
                 })),
                 right: arena.alloc(Node::Expr(Expr::Number(34))),
@@ -1157,10 +1158,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+".to_string()),
+                op: TokenType::Operator("+"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Unary {
-                    op: TokenType::Operator("-".to_string()),
+                    op: TokenType::Operator("-"),
                     expr: arena.alloc(Node::Expr(Expr::Number(34)))
                 })),
             }))
@@ -1178,10 +1179,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+".to_string()),
+                op: TokenType::Operator("+"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("*".to_string()),
+                    op: TokenType::Operator("*"),
                     left: arena.alloc(Node::Expr(Expr::Number(34))),
                     right: arena.alloc(Node::Expr(Expr::Number(56))),
                 })),
@@ -1200,10 +1201,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("*".to_string()),
+                op: TokenType::Operator("*"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+".to_string()),
+                    op: TokenType::Operator("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(34))),
                     right: arena.alloc(Node::Expr(Expr::Number(56))),
                 })),
@@ -1222,14 +1223,14 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("*".to_string()),
+                op: TokenType::Operator("*"),
                 left: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+".to_string()),
+                    op: TokenType::Operator("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(12))),
                     right: arena.alloc(Node::Expr(Expr::Number(34))),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+".to_string()),
+                    op: TokenType::Operator("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(56))),
                     right: arena.alloc(Node::Expr(Expr::Number(78))),
                 })),
@@ -1248,10 +1249,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("**".to_string()),
+                op: TokenType::Operator("**"),
                 left: arena.alloc(Node::Expr(Expr::Number(2))),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("**".to_string()),
+                    op: TokenType::Operator("**"),
                     left: arena.alloc(Node::Expr(Expr::Number(3))),
                     right: arena.alloc(Node::Expr(Expr::Number(4))),
                 }))
@@ -1270,14 +1271,14 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+".to_string()),
+                op: TokenType::Operator("+"),
                 left: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("*".to_string()),
+                    op: TokenType::Operator("*"),
                     left: arena.alloc(Node::Expr(Expr::Number(2))),
                     right: arena.alloc(Node::Expr(Expr::Number(3))),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("/".to_string()),
+                    op: TokenType::Operator("/"),
                     left: arena.alloc(Node::Expr(Expr::Number(4))),
                     right: arena.alloc(Node::Expr(Expr::Number(2))),
                 }))
@@ -1314,9 +1315,9 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Unary {
-                op: TokenType::Operator("-".to_string()),
+                op: TokenType::Operator("-"),
                 expr: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+".to_string()),
+                    op: TokenType::Operator("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(1))),
                     right: arena.alloc(Node::Expr(Expr::Number(2))),
                 })),
@@ -1335,8 +1336,8 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Stmt(Stmt::Const {
-                name: "x".to_string(),
-                vartype: "i32".to_string(),
+                name: "x",
+                vartype: "i32",
                 value: Some(arena.alloc(Node::Expr(Expr::Number(314)))),
             }))
         );
@@ -1356,8 +1357,8 @@ mod tests {
                 arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
                     Expr::Block(vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(
                         Node::Expr(Expr::Binary {
-                            op: TokenType::Operator("=".to_string()),
-                            left: arena.alloc(Node::Expr(Expr::Ident("x".to_string()))),
+                            op: TokenType::Operator("="),
+                            left: arena.alloc(Node::Expr(Expr::Ident("x"))),
                             right: arena.alloc(Node::Expr(Expr::Number(314))),
                         })
                     ))))])
@@ -1377,10 +1378,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
-                name: "main".to_string(),
-                arguments: Vec::<(String, String)>::new(),
+                name: "main",
+                arguments: vec![],
                 returntype: None,
-                body: arena.alloc(Node::Expr(Expr::Block(Vec::new())))
+                body: arena.alloc(Node::Expr(Expr::Block(vec![])))
             }))]
         );
     }
@@ -1396,10 +1397,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
-                name: "main".to_string(),
-                arguments: Vec::<(String, String)>::new(),
-                returntype: Some("i32".to_string()),
-                body: arena.alloc(Node::Expr(Expr::Block(Vec::new())))
+                name: "main",
+                arguments: vec![],
+                returntype: Some("i32"),
+                body: arena.alloc(Node::Expr(Expr::Block(vec![])))
             }))]
         );
     }
@@ -1415,10 +1416,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
-                name: "main".to_string(),
-                arguments: vec![("x".to_string(), "i32".to_string())],
+                name: "main",
+                arguments: vec![("x", "i32")],
                 returntype: None,
-                body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
             }))]
         );
     }
@@ -1434,10 +1435,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
-                name: "main".to_string(),
-                arguments: vec![("x".to_string(), "i32".to_string())],
-                returntype: Some("i32".to_string()),
-                body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                name: "main",
+                arguments: vec![("x", "i32")],
+                returntype: Some("i32"),
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
             }))]
         );
     }
@@ -1454,8 +1455,8 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::While {
                 cond: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("<".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("x".to_string()))),
+                    op: TokenType::Operator("<"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("x"))),
                     right: arena.alloc(Node::Expr(Expr::Number(10))),
                 })),
                 body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
@@ -1475,18 +1476,18 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::For {
                 init: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("=".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("i".to_string()))),
+                    op: TokenType::Operator("="),
+                    left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(0))),
                 }))),
                 cond: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("<".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("i".to_string()))),
+                    op: TokenType::Operator("<"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(10))),
                 }))),
                 update: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+=".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("i".to_string()))),
+                    op: TokenType::Operator("+="),
+                    left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(1))),
                 }))),
                 body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
@@ -1525,14 +1526,14 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::For {
                 init: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("=".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("i".to_string()))),
+                    op: TokenType::Operator("="),
+                    left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(0))),
                 }))),
                 cond: None,
                 update: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+=".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("i".to_string()))),
+                    op: TokenType::Operator("+="),
+                    left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(1))),
                 }))),
                 body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
@@ -1553,8 +1554,8 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::For {
                 init: None,
                 cond: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("<".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Ident("i".to_string()))),
+                    op: TokenType::Operator("<"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(10))),
                 }))),
                 update: None,
@@ -1574,9 +1575,9 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Stmt(Stmt::Foreach {
-                variable: "n".to_string(),
-                vartype: "i32".to_string(),
-                iter: arena.alloc(Node::Expr(Expr::Ident("numbers".to_string()))),
+                variable: "n",
+                vartype: "i32",
+                iter: arena.alloc(Node::Expr(Expr::Ident("numbers"))),
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
             }))
         );
@@ -1593,7 +1594,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Call {
-                func: arena.alloc(Node::Expr(Expr::Ident("foo".to_string()))),
+                func: arena.alloc(Node::Expr(Expr::Ident("foo"))),
                 args: Vec::new(),
             }))
         );
@@ -1610,7 +1611,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Call {
-                func: arena.alloc(Node::Expr(Expr::Ident("foo".to_string()))),
+                func: arena.alloc(Node::Expr(Expr::Ident("foo"))),
                 args: vec![
                     arena.alloc(Node::Expr(Expr::Number(123))),
                     arena.alloc(Node::Expr(Expr::Number(456)))

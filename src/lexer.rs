@@ -1,18 +1,19 @@
 use crate::CodePlace;
+use std::borrow::Cow;
 
 #[derive(PartialEq, Debug)]
-pub struct Token {
-    pub toktype: TokenType,
+pub struct Token<'src> {
+    pub toktype: TokenType<'src>,
     pub place: CodePlace,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum TokenType {
-    Ident(String),
-    Keyword(String),
-    Operator(String),
+pub enum TokenType<'src> {
+    Ident(&'src str),
+    Keyword(&'src str),
+    Operator(&'src str),
     Number(u64),
-    StrLiteral(Vec<u8>),
+    StrLiteral(Cow<'src, [u8]>),
     Colon,
     Semicolon,
     LeftParenthesis,
@@ -36,7 +37,7 @@ pub enum LexerError {
     InvalidHexCode,
 }
 
-impl Token {
+impl<'src> Token<'src> {
     pub fn get_str(&self) -> String {
         match self.toktype {
             TokenType::Ident(ref s) => s.to_string(),
@@ -79,8 +80,7 @@ fn is_ident(line: &str) -> bool {
     })
 }
 
-fn parse_ident(file: &str, token: &mut TokenType) -> usize {
-    let mut buf = String::new();
+fn parse_ident<'src>(file: &'src str, token: &mut TokenType<'src>) -> usize {
     let mut i = 0;
 
     loop {
@@ -88,23 +88,20 @@ fn parse_ident(file: &str, token: &mut TokenType) -> usize {
             break;
         }
 
-        buf.push(file.chars().nth(i).unwrap());
-
-        if !is_ident(&buf) {
-            buf.pop();
+        if !is_ident(&file[..i]) {
             break;
         }
 
         i += 1;
     }
 
-    *token = TokenType::Ident(buf);
+    *token = TokenType::Ident(&file[..i - 1]);
 
     i
 }
 
 fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
-    let mut buf = String::new();
+    let mut end = 0;
     let mut i = 0;
     let mut base = 10;
 
@@ -120,12 +117,12 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
             continue;
         }
 
-        buf.push(c);
+        end += 1;
 
         if (!c.is_ascii_digit() && !(base == 16 && c.is_ascii_hexdigit()))
             && !(i == 1 && (c == 'b' || c == 'x' || c == 'o'))
         {
-            buf.pop();
+            end -= 1;
             break;
         }
 
@@ -134,8 +131,7 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
                 return None;
             }
 
-            buf.pop();
-            buf.pop();
+            end -= 2;
 
             base = match c {
                 'b' => 2,
@@ -148,13 +144,17 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
         i += 1;
     }
 
-    *token = TokenType::Number(u64::from_str_radix(&buf, base).ok()?);
+    *token = TokenType::Number(u64::from_str_radix(&file[..end], base).ok()?);
 
     Some(i)
 }
 
-fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Option<usize> {
-    let mut buf = String::new();
+fn parse_operator<'src>(
+    file: &'src str,
+    token: &mut TokenType<'src>,
+    operators: &[&str],
+) -> Option<usize> {
+    let mut end = 0;
     let mut i = 0;
     let mut true_seen = false;
     let max_len = operators.iter().map(|s| s.len()).max()?;
@@ -164,36 +164,35 @@ fn parse_operator(file: &str, token: &mut TokenType, operators: &[&str]) -> Opti
             break;
         }
 
-        let c = file.chars().nth(i).unwrap();
-        buf.push(c);
+        end += 1;
 
-        if true_seen && buf.len() > max_len {
-            buf.pop();
+        if true_seen && end > max_len {
+            end -= 1;
             break;
         }
 
-        if !true_seen && buf.len() > max_len {
+        if !true_seen && end > max_len {
             return None;
         }
 
-        if !true_seen && operators.contains(&buf.as_str()) {
+        if !true_seen && operators.contains(&&file[..end]) {
             true_seen = true;
         }
 
-        if true_seen && !operators.contains(&buf.as_str()) {
-            buf.pop();
+        if true_seen && !operators.contains(&&file[..end]) {
+            end -= 1;
             break;
         }
 
         i += 1;
     }
 
-    *token = TokenType::Operator(buf);
+    *token = TokenType::Operator(&file[..end]);
 
     Some(i)
 }
 
-pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
+pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
         "import", "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield",
@@ -210,7 +209,8 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
     let mut place: CodePlace;
     let mut line;
     let mut token: TokenType;
-    let mut strbuf;
+    let mut strbuf: Option<Vec<u8>>;
+    let mut strbegin;
     let mut strchar: char;
     let mut errors: Vec<(LexerError, CodePlace)> = Vec::new();
     let mut errors_occured;
@@ -247,7 +247,8 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
             continue;
         } else if file.chars().nth(i).unwrap() == '"' {
             i += 1;
-            strbuf = Vec::<u8>::new();
+            strbegin = i;
+            strbuf = None;
             while file.chars().nth(i).unwrap_or_else(|| {
                 errors.push((LexerError::UnclosedStringLiteral, place.clone()));
                 i += 1;
@@ -256,7 +257,15 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
             }) != '"'
             {
                 strchar = file.chars().nth(i).unwrap();
-                strbuf.push(if strchar == '\\' {
+                if strchar == '\\' {
+                    let s = match strbuf {
+                        Some(_) => strbuf.as_mut().unwrap(),
+                        None => {
+                            strbuf = Some(file[strbegin..i].as_bytes().to_vec());
+                            strbuf.as_mut().unwrap()
+                        }
+                    };
+
                     if i + 1 >= file.len() {
                         errors.push((LexerError::InvalidEscape, place));
                         continue 'main;
@@ -266,7 +275,7 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
 
                     let nextch = file.chars().nth(i).unwrap();
 
-                    match nextch {
+                    s.push(match nextch {
                         'a' => 0x07,
                         'b' => 0x08,
                         'f' => 0x0C,
@@ -284,7 +293,6 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                         '7' => 0x07,
                         '\\' => 0x5C,
                         'x' => {
-                            let mut buf2 = String::new();
                             let mut ch = file.chars().nth(i + 1).unwrap();
                             let old_i = i;
 
@@ -292,7 +300,6 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                                 || (ch >= 'A' && ch <= 'F')
                                 || (ch >= 'a' && ch <= 'f')
                             {
-                                buf2.push(ch);
                                 i += 1;
                                 ch = file.chars().nth(i + 1).unwrap();
                             }
@@ -303,7 +310,7 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                                 continue 'main;
                             }
 
-                            let res = u8::from_str_radix(&buf2, 16);
+                            let res = u8::from_str_radix(&file[old_i..i], 16);
 
                             if res.is_err() {
                                 errors.push((LexerError::InvalidHexCode, place.clone()));
@@ -318,10 +325,13 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
                             i += 1;
                             continue 'main;
                         }
-                    }
+                    });
                 } else {
-                    strchar as u8
-                });
+                    match strbuf {
+                        Some(ref mut x) => x.push(strchar as u8),
+                        None => (),
+                    }
+                }
                 i += 1;
             }
 
@@ -330,7 +340,10 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
             }
 
             i += 1;
-            token = TokenType::StrLiteral(strbuf);
+            token = TokenType::StrLiteral(match strbuf {
+                Some(x) => Cow::Owned(x),
+                None => Cow::Borrowed(&file[strbegin..i].as_bytes()),
+            });
         } else {
             match file.chars().nth(i).unwrap() {
                 'a'..='z' | 'A'..='Z' => {
@@ -433,7 +446,7 @@ pub fn lexer(file: &str) -> Result<Vec<Token>, Vec<(LexerError, CodePlace)>> {
         .into_iter()
         .map(|x| match x.toktype {
             TokenType::Ident(s) => {
-                if keywords.contains(&s.as_str()) {
+                if keywords.contains(&s) {
                     return Token {
                         toktype: TokenType::Keyword(s),
                         place: x.place,
@@ -512,7 +525,7 @@ mod tests {
             tokens.unwrap(),
             vec![
                 Token {
-                    toktype: TokenType::Keyword("const".to_string()),
+                    toktype: TokenType::Keyword("const"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(1),
@@ -521,7 +534,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Ident("variable".to_string()),
+                    toktype: TokenType::Ident("variable"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(7),
@@ -539,7 +552,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Ident("u32".to_string()),
+                    toktype: TokenType::Ident("u32"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(17),
@@ -548,7 +561,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Operator("=".to_string()),
+                    toktype: TokenType::Operator("="),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(21),
@@ -631,7 +644,7 @@ mod tests {
             tokens.unwrap(),
             vec![
                 Token {
-                    toktype: TokenType::Ident("x".to_string()),
+                    toktype: TokenType::Ident("x"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(1),
@@ -640,7 +653,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Operator("=".to_string()),
+                    toktype: TokenType::Operator("="),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(3),
@@ -649,7 +662,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::StrLiteral("abc".to_string().into()),
+                    toktype: TokenType::StrLiteral(Cow::Borrowed("abc".as_bytes())),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(5),
@@ -680,7 +693,7 @@ mod tests {
         assert_eq!(
             tokens.unwrap(),
             vec![Token {
-                toktype: TokenType::StrLiteral("abc\n".to_string().into()),
+                toktype: TokenType::StrLiteral(Cow::Owned("abc\n".as_bytes().to_vec())),
                 place: CodePlace {
                     beginline: 1,
                     begincol: Some(1),
@@ -723,7 +736,7 @@ mod tests {
             tokens.unwrap(),
             vec![
                 Token {
-                    toktype: TokenType::Ident("pri".to_string()),
+                    toktype: TokenType::Ident("pri"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(1),
@@ -732,7 +745,7 @@ mod tests {
                     },
                 },
                 Token {
-                    toktype: TokenType::Ident("ntf".to_string()),
+                    toktype: TokenType::Ident("ntf"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(5),
@@ -755,7 +768,7 @@ mod tests {
             tokens.unwrap(),
             vec![
                 Token {
-                    toktype: TokenType::StrLiteral("\x07 \x08 \x0c \x0a \x0d \x09 \x0b \x00 \x01 \x02 \x03 \x04 \x05 \x06 \x07 \\ \x1b".as_bytes().to_vec()),
+                    toktype: TokenType::StrLiteral(Cow::Owned("\x07 \x08 \x0c \x0a \x0d \x09 \x0b \x00 \x01 \x02 \x03 \x04 \x05 \x06 \x07 \\ \x1b".as_bytes().to_vec())),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(1),
@@ -787,7 +800,7 @@ mod tests {
                     }
                 },
                 Token {
-                    toktype: TokenType::Operator("+".to_string()),
+                    toktype: TokenType::Operator("+"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(5),
@@ -819,7 +832,7 @@ mod tests {
             tokens.unwrap(),
             vec![
                 Token {
-                    toktype: TokenType::Operator("!".to_string()),
+                    toktype: TokenType::Operator("!"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(1),
@@ -828,7 +841,7 @@ mod tests {
                     }
                 },
                 Token {
-                    toktype: TokenType::Ident("maybe_val".to_string()),
+                    toktype: TokenType::Ident("maybe_val"),
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(2),
