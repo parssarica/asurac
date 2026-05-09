@@ -26,6 +26,7 @@ pub enum TokenType<'src> {
     Arrow,
     FatArrow,
     Dot,
+    Underscore,
     Undefined,
 }
 
@@ -57,6 +58,7 @@ impl<'src> Token<'src> {
             TokenType::Arrow => "->".to_string(),
             TokenType::FatArrow => "=>".to_string(),
             TokenType::Dot => ".".to_string(),
+            TokenType::Underscore => "_".to_string(),
             TokenType::Undefined => unreachable!(),
         }
     }
@@ -412,6 +414,10 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                 }
                 '.' => {
                     token = TokenType::Dot;
+                    i += 1;
+                }
+                '_' => {
+                    token = TokenType::Underscore;
                     i += 1;
                 }
                 _ if operators
@@ -926,7 +932,7 @@ mod tests {
 
     #[test]
     fn lexer_test13() {
-        let txt = "-> => .";
+        let txt = "-> => . _";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -956,6 +962,15 @@ mod tests {
                     place: CodePlace {
                         beginline: 1,
                         begincol: Some(7),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::Underscore,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(9),
                         endline: None,
                         endcol: None,
                     },

@@ -794,7 +794,7 @@ fn parse_function_call<'a, 'src>(
             func: fnc,
             args: arguments,
         })),
-        tok_prog,
+        tok_prog - 1,
     ))
 }
 
@@ -857,6 +857,93 @@ fn parse_expr_group<'a, 'src>(
     Ok((output, tok_prog + 1))
 }
 
+fn parse_if_expr<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    match tokens
+        .get(1)
+        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
+        .toktype
+    {
+        TokenType::LeftParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+    }
+
+    let (cond, mut tokprog) = parse_expr(
+        arena,
+        tokens
+            .get(2..)
+            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
+        0,
+    )?;
+    tokprog += 2;
+    match tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+    {
+        TokenType::RightParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+    }
+
+    let (body, tokprog_body) = match tokens
+        .get(tokprog + 1)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+    {
+        TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog + 1..], 0)?,
+        _ => {
+            let (stmt, tokprog_body) = parse_stmt(arena, &tokens[tokprog + 1..])?;
+            (&*arena.alloc(Node::Expr(Expr::Block(stmt))), tokprog_body)
+        }
+    };
+
+    let (elsebranch, tokprog_else) = if tokens.get(tokprog + tokprog_body + 1).is_none() {
+        (None, 0)
+    } else {
+        match tokens[tokprog + tokprog_body + 1].toktype {
+            TokenType::Keyword(s) if s == "else" => {
+                match tokens
+                    .get(tokprog + tokprog_body + 2)
+                    .ok_or(vec![(
+                        ParserError::NoToken,
+                        tokens[tokprog + tokprog_body + 1].place,
+                    )])?
+                    .toktype
+                {
+                    TokenType::LeftCurlyBracket => {
+                        let (expr, tokprog_else) =
+                            parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0)?;
+                        (Some(expr), tokprog_else)
+                    }
+                    TokenType::Keyword(s) if s == "if" => {
+                        let (expr, tokprog_else) =
+                            parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0)?;
+                        (Some(expr), tokprog_else)
+                    }
+                    _ => {
+                        return Err(vec![(
+                            ParserError::UnexpectedToken,
+                            tokens[tokprog + tokprog_body + 2].place,
+                        )])
+                    }
+                }
+            }
+            _ => (None, 0),
+        }
+    };
+
+    Ok((
+        arena.alloc(Node::Expr(Expr::If {
+            condition: cond,
+            then: body,
+            elsebranch: elsebranch,
+        })),
+        tokprog + tokprog_body + tokprog_else,
+    ))
+}
+
 fn parse_expr<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -890,6 +977,12 @@ fn parse_expr<'a, 'src>(
         }
         TokenType::LeftCurlyBracket => {
             let (l, tok_prog) = parse_expr_block(arena, &tokens[1..])?;
+            i += tok_prog;
+
+            l
+        }
+        TokenType::Keyword(s) if *s == "if" => {
+            let (l, tok_prog) = parse_if_expr(arena, &tokens)?;
             i += tok_prog;
 
             l
@@ -1465,6 +1558,107 @@ mod tests {
                     arena.alloc(Node::Expr(Expr::Number(123))),
                     arena.alloc(Node::Expr(Expr::Number(456)))
                 ],
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_if_test1() {
+        let arena = Arena::new();
+
+        let tokens = lexer("if (a > b) {}").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason").0,
+            arena.alloc(Node::Expr(Expr::If {
+                condition: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator(">"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                    right: arena.alloc(Node::Expr(Expr::Ident("b"))),
+                })),
+                then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                elsebranch: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_if_test2() {
+        let arena = Arena::new();
+
+        let tokens = lexer("if (a > b) fnc();").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason").0,
+            arena.alloc(Node::Expr(Expr::If {
+                condition: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator(">"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                    right: arena.alloc(Node::Expr(Expr::Ident("b"))),
+                })),
+                then: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
+                    Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Call {
+                        func: arena.alloc(Node::Expr(Expr::Ident("fnc"))),
+                        args: vec![],
+                    })))
+                ))]))),
+                elsebranch: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_if_test3() {
+        let arena = Arena::new();
+
+        let tokens = lexer("if (a > b) {} else {}").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason").0,
+            arena.alloc(Node::Expr(Expr::If {
+                condition: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator(">"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                    right: arena.alloc(Node::Expr(Expr::Ident("b"))),
+                })),
+                then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                elsebranch: Some(arena.alloc(Node::Expr(Expr::Block(vec![])))),
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_if_test4() {
+        let arena = Arena::new();
+
+        let tokens = lexer("if (a > b) {} else if (a < b) {} else {}").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason").0,
+            arena.alloc(Node::Expr(Expr::If {
+                condition: arena.alloc(Node::Expr(Expr::Binary {
+                    op: TokenType::Operator(">"),
+                    left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                    right: arena.alloc(Node::Expr(Expr::Ident("b"))),
+                })),
+                then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                elsebranch: Some(arena.alloc(Node::Expr(Expr::If {
+                    condition: arena.alloc(Node::Expr(Expr::Binary {
+                        op: TokenType::Operator("<"),
+                        left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                        right: arena.alloc(Node::Expr(Expr::Ident("b"))),
+                    })),
+                    then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block(vec![])))),
+                }))),
             }))
         );
     }
