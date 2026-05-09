@@ -88,14 +88,14 @@ fn parse_ident<'src>(file: &'src str, token: &mut TokenType<'src>) -> usize {
             break;
         }
 
-        if !is_ident(&file[..i]) {
+        if !is_ident(&file[..i + 1]) {
             break;
         }
 
         i += 1;
     }
 
-    *token = TokenType::Ident(&file[..i - 1]);
+    *token = TokenType::Ident(&file[..i]);
 
     i
 }
@@ -104,6 +104,9 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
     let mut end = 0;
     let mut i = 0;
     let mut base = 10;
+    let mut begin = 0;
+    let mut underscore_seen = false;
+    let s: Cow<'_, str>;
 
     loop {
         if i >= file.len() {
@@ -113,6 +116,8 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
         let c = file.chars().nth(i).unwrap();
 
         if c == '_' {
+            underscore_seen = true;
+            end += 1;
             i += 1;
             continue;
         }
@@ -131,7 +136,7 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
                 return None;
             }
 
-            end -= 2;
+            begin = 2;
 
             base = match c {
                 'b' => 2,
@@ -144,7 +149,13 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
         i += 1;
     }
 
-    *token = TokenType::Number(u64::from_str_radix(&file[..end], base).ok()?);
+    s = if !underscore_seen {
+        Cow::Borrowed(&file[begin..end])
+    } else {
+        Cow::Owned((&file[begin..end]).replace("_", ""))
+    };
+
+    *token = TokenType::Number(u64::from_str_radix(&s, base).ok()?);
 
     Some(i)
 }
@@ -310,7 +321,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                                 continue 'main;
                             }
 
-                            let res = u8::from_str_radix(&file[old_i..i], 16);
+                            let res = u8::from_str_radix(&file[old_i + 1..i + 1], 16);
 
                             if res.is_err() {
                                 errors.push((LexerError::InvalidHexCode, place.clone()));
@@ -342,7 +353,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
             i += 1;
             token = TokenType::StrLiteral(match strbuf {
                 Some(x) => Cow::Owned(x),
-                None => Cow::Borrowed(&file[strbegin..i].as_bytes()),
+                None => Cow::Borrowed(&file[strbegin..i - 1].as_bytes()),
             });
         } else {
             match file.chars().nth(i).unwrap() {
