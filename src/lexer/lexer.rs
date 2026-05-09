@@ -261,7 +261,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
             strbegin = i;
             strbuf = None;
             while file.chars().nth(i).unwrap_or_else(|| {
-                errors.push((LexerError::UnclosedStringLiteral, place.clone()));
+                errors.push((LexerError::UnclosedStringLiteral, place));
                 i += 1;
                 errors_occured = true;
                 '"'
@@ -324,7 +324,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                             let res = u8::from_str_radix(&file[old_i + 1..i + 1], 16);
 
                             if res.is_err() {
-                                errors.push((LexerError::InvalidHexCode, place.clone()));
+                                errors.push((LexerError::InvalidHexCode, place));
                                 i += 1;
                                 continue 'main;
                             }
@@ -362,7 +362,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                 }
                 '0'..='9' => {
                     i += parse_number(&file[i..], &mut token).unwrap_or_else(|| {
-                        errors.push((LexerError::InvalidToken, place.clone()));
+                        errors.push((LexerError::InvalidToken, place));
                         errors_occured = true;
                         (&file[i..])
                             .chars()
@@ -419,7 +419,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                     .any(|x| x.chars().nth(0).unwrap() == file.chars().nth(i).unwrap()) =>
                 {
                     i += parse_operator(&file[i..], &mut token, &operators).unwrap_or_else(|| {
-                        errors.push((LexerError::InvalidToken, place.clone()));
+                        errors.push((LexerError::InvalidToken, place));
                         errors_occured = true;
                         (&file[i..])
                             .chars()
@@ -436,7 +436,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                     continue;
                 }
                 _ => {
-                    errors.push((LexerError::InvalidToken, place.clone()));
+                    errors.push((LexerError::InvalidToken, place));
                     i += 1;
                     continue 'main;
                 }
@@ -445,7 +445,7 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
 
         tokens.push(Token {
             toktype: token,
-            place: place.clone(),
+            place: place,
         });
     }
 

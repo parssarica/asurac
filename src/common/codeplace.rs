@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct CodePlace {
     pub beginline: usize,
     pub begincol: Option<usize>,
