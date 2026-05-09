@@ -1,4 +1,4 @@
-use crate::lexer::{lexer, Token, TokenType};
+use crate::lexer::lexer::{lexer, Token, TokenType};
 use crate::CodePlace;
 use std::borrow::Cow;
 use typed_arena::Arena;

@@ -1,17 +1,11 @@
+pub use crate::common::CodePlace;
 use clap::Parser;
 
 mod cli;
+mod common;
 mod compiler;
 mod lexer;
 mod parser;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CodePlace {
-    pub beginline: usize,
-    pub begincol: Option<usize>,
-    pub endline: Option<usize>,
-    pub endcol: Option<usize>,
-}
 
 fn main() {
     let args = cli::Args::parse();
@@ -25,35 +19,35 @@ fn main() {
     if errors.is_err() {
         errors.unwrap_err().iter().for_each(|x| match x {
             compiler::CompileError::Lexer(e) => match e.0 {
-                lexer::LexerError::InvalidToken => println!(
+                lexer::lexer::LexerError::InvalidToken => println!(
                     "ERROR: Invalid token found at line {}, column {}.",
                     e.1.beginline,
                     e.1.begincol.unwrap()
                 ),
-                lexer::LexerError::UnclosedStringLiteral => println!(
+                lexer::lexer::LexerError::UnclosedStringLiteral => println!(
                     "ERROR: Unclosed string literal found at line {}, column {}.",
                     e.1.beginline,
                     e.1.begincol.unwrap()
                 ),
-                lexer::LexerError::InvalidEscape => println!(
+                lexer::lexer::LexerError::InvalidEscape => println!(
                     "ERROR: Invalid escape character found at line {}, column {}.",
                     e.1.beginline,
                     e.1.begincol.unwrap()
                 ),
-                lexer::LexerError::InvalidHexCode => println!(
+                lexer::lexer::LexerError::InvalidHexCode => println!(
                     "ERROR: Invalid hex code found at line {}, column {}.",
                     e.1.beginline,
                     e.1.begincol.unwrap()
                 ),
             },
             compiler::CompileError::Parser(e) => match e.0 {
-                parser::ParserError::UnexpectedToken => {
+                parser::parser::ParserError::UnexpectedToken => {
                     println!("Unexpected token found at line {}.", e.1.beginline)
                 }
-                parser::ParserError::NoToken => {
+                parser::parser::ParserError::NoToken => {
                     println!("No token found at line {}.", e.1.beginline)
                 }
-                parser::ParserError::UnclosedParenthesis => {
+                parser::parser::ParserError::UnclosedParenthesis => {
                     println!("Unclosed Parenthesis found at line {}.", e.1.beginline)
                 }
             },
