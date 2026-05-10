@@ -16,11 +16,13 @@ pub enum Stmt<'a, 'src> {
         name: &'src str,
         vartype: &'src str,
         value: Option<&'a Node<'a, 'src>>,
+        ispublic: bool,
     },
     Mut {
         name: &'src str,
         vartype: &'src str,
         value: Option<&'a Node<'a, 'src>>,
+        ispublic: bool,
     },
     While {
         cond: &'a Node<'a, 'src>,
@@ -43,10 +45,12 @@ pub enum Stmt<'a, 'src> {
         arguments: Vec<(&'src str, &'src str)>,
         returntype: Option<&'src str>,
         body: &'a Node<'a, 'src>,
+        ispublic: bool,
     },
     Struct {
         name: &'src str,
         fields: Vec<(&'src str, &'src str, bool)>,
+        ispublic: bool,
     }
 }
 
@@ -108,6 +112,7 @@ fn operator_precedence(op: &str) -> u8 {
 fn parse_function<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
+    ispublic: bool
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
     let funcname = match tokens
@@ -236,6 +241,7 @@ fn parse_function<'a, 'src>(
         arguments: arguments,
         returntype: returntype,
         body: body,
+        ispublic: ispublic,
     }));
 
     Ok((finalast, tokprog))
@@ -244,6 +250,7 @@ fn parse_function<'a, 'src>(
 fn parse_variable<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
+    ispublic: bool,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let is_mutable = match tokens[0].toktype {
         TokenType::Keyword(s) if s == "mut" => true,
@@ -317,12 +324,14 @@ fn parse_variable<'a, 'src>(
             name: varname,
             vartype: vartype,
             value: val,
+            ispublic: ispublic,
         }))
     } else {
         arena.alloc(Node::Stmt(Stmt::Const {
             name: varname,
             vartype: vartype,
             value: val,
+            ispublic: ispublic,
         }))
     };
 
@@ -393,7 +402,7 @@ fn parse_for<'a, 'src>(
     {
         TokenType::Semicolon => (None, 3),
         TokenType::Keyword(x) if x == "const" || x == "mut" => {
-            let expr = parse_variable(arena, &tokens[2..])?;
+            let expr = parse_variable(arena, &tokens[2..], false)?;
             (Some(expr.0), expr.1)
         }
         _ => {
@@ -627,7 +636,7 @@ fn parse_foreach<'a, 'src>(
     Ok((finalast, tokprog + tokprog_iter + 7))
 }
 
-fn parse_struct<'a, 'src>(arena: &'a Arena<Node<'a, 'src>>, tokens: &[Token<'src>]) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_struct<'a, 'src>(arena: &'a Arena<Node<'a, 'src>>, tokens: &[Token<'src>], ispublic: bool) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
     let structname = match tokens.get(1).ok_or(vec![(ParserError::NoToken, tokens[0].place)])?.toktype {
         TokenType::Ident(s) => s,
@@ -675,13 +684,13 @@ fn parse_struct<'a, 'src>(arena: &'a Arena<Node<'a, 'src>>, tokens: &[Token<'src
     Ok((arena.alloc(Node::Stmt(Stmt::Struct {
         name: structname,
         fields: fields,
+        ispublic: ispublic,
     })), tokprog))
 }
 
 fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
-    tokens: &[Token<'src>],
-) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    tokens: &[Token<'src>]) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     parse_expr_block(
         arena,
         tokens
@@ -696,17 +705,25 @@ fn parse_stmt<'a, 'src>(
 ) -> Result<(Vec<&'a Node<'a, 'src>>, usize), Vec<(ParserError, CodePlace)>> {
     let mut asts: Vec<&'a Node> = Vec::new();
     let mut i = 0;
+    let mut ispublic = false;
 
-    while let Some(tok) = tokens.get(i) {
+    'stmtloop: while let Some(tok) = tokens.get(i) {
         let (n, tok_prog) = match tok.toktype {
+            TokenType::Keyword(s) if s == "pub" => {
+                ispublic = true;
+                i += 1;
+                continue 'stmtloop;
+            },
             TokenType::Keyword(s) if s == "const" || s == "mut" => {
-                parse_variable(arena, &tokens[i..])?
+                let stmt = parse_variable(arena, &tokens[i..], ispublic)?;
+                ispublic = false;
+                stmt
             }
-            TokenType::Keyword(s) if s == "fn" => parse_function(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "fn" => {let stmt = parse_function(arena, &tokens[i..], ispublic)?; ispublic = false; stmt},
             TokenType::Keyword(s) if s == "while" => parse_while(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "for" => parse_for(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
-            TokenType::Keyword(s) if s == "struct" => parse_struct(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "struct" => {let stmt = parse_struct(arena, &tokens[i..], ispublic)?; ispublic = false; stmt},
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -1329,7 +1346,7 @@ mod tests {
 
         let tokens: Vec<Token> = lexer("const x: i32 = 314;").unwrap();
 
-        let output = parse_variable(&arena, &tokens);
+        let output = parse_variable(&arena, &tokens, false);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
@@ -1337,6 +1354,26 @@ mod tests {
                 name: "x",
                 vartype: "i32",
                 value: Some(arena.alloc(Node::Expr(Expr::Number(314)))),
+                ispublic: false,
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_variable_test2() {
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = lexer("pub mut x: i32 = 314;").unwrap();
+
+        let output = parse_variable(&arena, &tokens[1..], true);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Stmt(Stmt::Mut {
+                name: "x",
+                vartype: "i32",
+                value: Some(arena.alloc(Node::Expr(Expr::Number(314)))),
+                ispublic: true,
             }))
         );
     }
@@ -1379,7 +1416,8 @@ mod tests {
                 name: "main",
                 arguments: vec![],
                 returntype: None,
-                body: arena.alloc(Node::Expr(Expr::Block(vec![])))
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
             }))]
         );
     }
@@ -1398,7 +1436,8 @@ mod tests {
                 name: "main",
                 arguments: vec![],
                 returntype: Some("i32"),
-                body: arena.alloc(Node::Expr(Expr::Block(vec![])))
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
             }))]
         );
     }
@@ -1418,6 +1457,7 @@ mod tests {
                 arguments: vec![("x", "i32")],
                 returntype: None,
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
             }))]
         );
     }
@@ -1437,6 +1477,27 @@ mod tests {
                 arguments: vec![("x", "i32")],
                 returntype: Some("i32"),
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_function_test5() {
+        let arena = Arena::new();
+
+        let tokens = lexer("pub fn main() {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                name: "main",
+                arguments: vec![],
+                returntype: None,
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: true,
             }))]
         );
     }
@@ -1730,6 +1791,7 @@ mod tests {
         assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
             name: "X",
             fields: vec![("a", "i32", false), ("b", "i32", true), ("c", "i32", false)],
+            ispublic: false,
         }))]);
     }
 
@@ -1744,6 +1806,22 @@ mod tests {
         assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
             name: "X",
             fields: vec![],
+            ispublic: false,
+        }))]);
+    }
+
+    #[test]
+    fn parse_struct_test3() {
+        let arena = Arena::new();
+
+        let tokens = lexer("pub struct X {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
+            name: "X",
+            fields: vec![],
+            ispublic: true,
         }))]);
     }
 }
