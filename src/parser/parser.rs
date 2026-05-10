@@ -44,6 +44,10 @@ pub enum Stmt<'a, 'src> {
         returntype: Option<&'src str>,
         body: &'a Node<'a, 'src>,
     },
+    Struct {
+        name: &'src str,
+        fields: Vec<(&'src str, &'src str, bool)>,
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -623,6 +627,57 @@ fn parse_foreach<'a, 'src>(
     Ok((finalast, tokprog + tokprog_iter + 7))
 }
 
+fn parse_struct<'a, 'src>(arena: &'a Arena<Node<'a, 'src>>, tokens: &[Token<'src>]) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut tokprog = 3;
+    let structname = match tokens.get(1).ok_or(vec![(ParserError::NoToken, tokens[0].place)])?.toktype {
+        TokenType::Ident(s) => s,
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+    };
+    let mut fields: Vec<(&'src str, &'src str, bool)> = Vec::new();
+
+    match tokens.get(2).ok_or(vec![(ParserError::NoToken, tokens[1].place)])?.toktype {
+        TokenType::LeftCurlyBracket => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
+    }
+
+    while tokens.get(tokprog).ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?.toktype != TokenType::RightCurlyBracket {
+        let fieldname;
+        let mut is_public = false;
+        match tokens.get(tokprog).ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?.toktype {
+            TokenType::Keyword(s) if s == "pub" => {
+                is_public = true;
+                tokprog += 1;
+                match tokens.get(tokprog).ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?.toktype {
+                    TokenType::Ident(s) => fieldname = s,
+                    _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+                }
+            },
+            TokenType::Ident(s) => fieldname = s,
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        }
+
+        match tokens.get(tokprog + 1).ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?.toktype {
+            TokenType::Colon => (),
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog + 1].place)]),
+        }
+        let fieldtype = match tokens.get(tokprog + 2).ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?.toktype {
+            TokenType::Ident(s) => s,
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog + 2].place)]),
+        };
+        match tokens.get(tokprog + 3).ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?.toktype {
+            TokenType::Semicolon => (),
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog + 3].place)]),
+        }
+        tokprog += 4;
+        fields.push((fieldname, fieldtype, is_public));
+    }
+
+    Ok((arena.alloc(Node::Stmt(Stmt::Struct {
+        name: structname,
+        fields: fields,
+    })), tokprog))
+}
+
 fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -651,6 +706,7 @@ fn parse_stmt<'a, 'src>(
             TokenType::Keyword(s) if s == "while" => parse_while(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "for" => parse_for(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "struct" => parse_struct(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -1661,5 +1717,33 @@ mod tests {
                 }))),
             }))
         );
+    }
+
+    #[test]
+    fn parse_struct_test1() {
+        let arena = Arena::new();
+
+        let tokens = lexer("struct X {a: i32; pub b: i32; c: i32;}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
+            name: "X",
+            fields: vec![("a", "i32", false), ("b", "i32", true), ("c", "i32", false)],
+        }))]);
+    }
+
+    #[test]
+    fn parse_struct_test2() {
+        let arena = Arena::new();
+
+        let tokens = lexer("struct X {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
+            name: "X",
+            fields: vec![],
+        }))]);
     }
 }
