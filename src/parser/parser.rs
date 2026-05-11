@@ -14,13 +14,13 @@ pub enum Stmt<'a, 'src> {
     ExprStmt(&'a Node<'a, 'src>),
     Const {
         name: &'src str,
-        vartype: &'src str,
+        vartype: Type<'src>,
         value: Option<&'a Node<'a, 'src>>,
         ispublic: bool,
     },
     Mut {
         name: &'src str,
-        vartype: &'src str,
+        vartype: Type<'src>,
         value: Option<&'a Node<'a, 'src>>,
         ispublic: bool,
     },
@@ -42,16 +42,16 @@ pub enum Stmt<'a, 'src> {
     },
     FunctionDefinition {
         name: &'src str,
-        arguments: Vec<(&'src str, &'src str)>,
-        returntype: Option<&'src str>,
+        arguments: Vec<(&'src str, Type<'src>)>,
+        returntype: Option<Type<'src>>,
         body: &'a Node<'a, 'src>,
         ispublic: bool,
     },
     Struct {
         name: &'src str,
-        fields: Vec<(&'src str, &'src str, bool)>,
+        fields: Vec<(&'src str, Type<'src>, bool)>,
         ispublic: bool,
-    }
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -79,6 +79,17 @@ pub enum Expr<'a, 'src> {
         func: &'a Node<'a, 'src>,
         args: Vec<&'a Node<'a, 'src>>,
     },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Type<'src> {
+    Normal(&'src str),
+    Generic {
+        genericname: &'src str,
+        generictype: Box<Type<'src>>,
+    },
+    Tuple(Vec<Box<Type<'src>>>),
+    Unit,
 }
 
 #[derive(Debug)]
@@ -109,10 +120,88 @@ fn operator_precedence(op: &str) -> u8 {
     }
 }
 
+fn parse_type<'src>(
+    tokens: &[Token<'src>],
+) -> Result<(Type<'src>, usize), (ParserError, CodePlace)> {
+    let name = match tokens[0].toktype {
+        TokenType::Ident(s) => s,
+        TokenType::LeftParenthesis => {
+            let mut tokprog = 1;
+            let mut types: Vec<Box<Type<'src>>> = Vec::new();
+            while tokens
+                .get(tokprog)
+                .ok_or((ParserError::NoToken, tokens[tokprog - 1].place))?
+                .toktype
+                != TokenType::RightParenthesis
+            {
+                let (ty, ty_tokprog) = parse_type(&tokens[tokprog..])?;
+                tokprog += ty_tokprog;
+                types.push(Box::new(ty));
+                match tokens
+                    .get(tokprog)
+                    .ok_or((ParserError::NoToken, tokens[tokprog - 1].place))?
+                    .toktype
+                {
+                    TokenType::Comma => (),
+                    TokenType::RightParenthesis => break,
+                    _ => return Err((ParserError::UnexpectedToken, tokens[tokprog].place)),
+                }
+                tokprog += 1;
+            }
+            if types.len() == 0 {
+                return Ok((Type::Unit, tokprog));
+            } else {
+                return Ok((Type::Tuple(types), tokprog));
+            }
+        }
+        _ => return Err((ParserError::UnexpectedToken, tokens[0].place)),
+    };
+    let mut generictype: Option<Box<Type<'src>>> = None;
+    let mut tokprog = 1;
+
+    if tokens.get(1).is_some() {
+        match tokens[1].toktype {
+            TokenType::Operator(s) if s == "<" => {
+                let generictypeprog = {
+                    let (gtypename, gtypeprog) = parse_type(
+                        tokens
+                            .get(2..)
+                            .ok_or((ParserError::NoToken, tokens[1].place))?,
+                    )?;
+                    generictype = Some(Box::new(gtypename));
+                    gtypeprog
+                };
+
+                match tokens
+                    .get(3)
+                    .ok_or((ParserError::NoToken, tokens[2].place))?
+                    .toktype
+                {
+                    TokenType::Operator(s) if s == ">" => (),
+                    _ => return Err((ParserError::UnexpectedToken, tokens[3].place)),
+                }
+                tokprog = generictypeprog + 3;
+            }
+            _ => (),
+        }
+    }
+
+    Ok((
+        match generictype {
+            Some(s) => Type::Generic {
+                genericname: name,
+                generictype: s,
+            },
+            None => Type::Normal(name),
+        },
+        tokprog,
+    ))
+}
+
 fn parse_function<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
-    ispublic: bool
+    ispublic: bool,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
     let funcname = match tokens
@@ -123,7 +212,7 @@ fn parse_function<'a, 'src>(
         TokenType::Ident(s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     };
-    let mut arguments: Vec<(&'src str, &'src str)> = Vec::new();
+    let mut arguments: Vec<(&'src str, Type)> = Vec::new();
     let mut return_type_given = true;
 
     match tokens
@@ -164,27 +253,20 @@ fn parse_function<'a, 'src>(
             _ => {
                 return Err(vec![(
                     ParserError::UnexpectedToken,
-                    tokens[tokprog + 1].place,
+                    tokens[tokprog - 1].place,
                 )])
             }
         }
 
-        let argtype = match tokens
-            .get(tokprog + 2)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
-            .toktype
-        {
-            TokenType::Ident(s) => s,
-            _ => {
-                return Err(vec![(
-                    ParserError::UnexpectedToken,
-                    tokens[tokprog + 2].place,
-                )])
-            }
-        };
+        let (argtype, typetokprog) = parse_type(
+            tokens
+                .get(tokprog + 2..)
+                .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
+        )
+        .map_err(|x| vec![x])?;
 
         arguments.push((argname, argtype));
-        tokprog += 3;
+        tokprog += typetokprog + 2;
     }
 
     match tokens
@@ -194,28 +276,25 @@ fn parse_function<'a, 'src>(
     {
         TokenType::Arrow => (),
         _ => {
-            tokprog -= 1;
+            tokprog -= 2;
             return_type_given = false;
         }
     }
 
-    let returntype = match tokens
-        .get(tokprog + 2)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
-        .toktype
-    {
-        TokenType::Ident(s) => Some(s),
-        _ if !return_type_given => {
-            tokprog -= 1;
-            None
+    let (returntype, returntypetokprog) = if return_type_given {
+        {
+            let (returntype, rttokprog) = parse_type(
+                tokens
+                    .get(tokprog + 2..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
+            )
+            .map_err(|x| vec![x])?;
+            (Some(returntype), rttokprog)
         }
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[tokprog + 2].place,
-            )])
-        }
+    } else {
+        (None, 1)
     };
+    tokprog += returntypetokprog - 1;
 
     let (body, tokprog2) = match tokens
         .get(tokprog + 3)
@@ -276,17 +355,15 @@ fn parse_variable<'a, 'src>(
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     }
 
-    let vartype = match (tokens
-        .get(3)
-        .ok_or(vec![(ParserError::NoToken, tokens[2].place)])?)
-    .toktype
-    {
-        TokenType::Ident(ref s) => s,
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[3].place)]),
-    };
+    let (vartype, tokprog_vartype) = parse_type(
+        tokens
+            .get(3..)
+            .ok_or(vec![(ParserError::NoToken, tokens[2].place)])?,
+    )
+    .map_err(|x| vec![x])?;
 
     match (tokens
-        .get(4)
+        .get(tokprog_vartype + 3)
         .ok_or(vec![(ParserError::NoToken, tokens[3].place)])?)
     .toktype
     {
@@ -296,7 +373,7 @@ fn parse_variable<'a, 'src>(
     }
 
     let mut val: Option<&'a Node> = None;
-    let mut tok_prog = 5;
+    let mut tok_prog = tokprog_vartype + 4;
 
     if val_provided {
         let expr = parse_expr(
@@ -636,61 +713,113 @@ fn parse_foreach<'a, 'src>(
     Ok((finalast, tokprog + tokprog_iter + 7))
 }
 
-fn parse_struct<'a, 'src>(arena: &'a Arena<Node<'a, 'src>>, tokens: &[Token<'src>], ispublic: bool) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+fn parse_struct<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+    ispublic: bool,
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
-    let structname = match tokens.get(1).ok_or(vec![(ParserError::NoToken, tokens[0].place)])?.toktype {
+    let structname = match tokens
+        .get(1)
+        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
+        .toktype
+    {
         TokenType::Ident(s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     };
-    let mut fields: Vec<(&'src str, &'src str, bool)> = Vec::new();
+    let mut fields: Vec<(&'src str, Type, bool)> = Vec::new();
 
-    match tokens.get(2).ok_or(vec![(ParserError::NoToken, tokens[1].place)])?.toktype {
+    match tokens
+        .get(2)
+        .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?
+        .toktype
+    {
         TokenType::LeftCurlyBracket => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     }
 
-    while tokens.get(tokprog).ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?.toktype != TokenType::RightCurlyBracket {
+    while tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+        != TokenType::RightCurlyBracket
+    {
         let fieldname;
         let mut is_public = false;
-        match tokens.get(tokprog).ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?.toktype {
+        match tokens
+            .get(tokprog)
+            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+            .toktype
+        {
             TokenType::Keyword(s) if s == "pub" => {
                 is_public = true;
                 tokprog += 1;
-                match tokens.get(tokprog).ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?.toktype {
+                match tokens
+                    .get(tokprog)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+                    .toktype
+                {
                     TokenType::Ident(s) => fieldname = s,
                     _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
                 }
-            },
+            }
             TokenType::Ident(s) => fieldname = s,
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
 
-        match tokens.get(tokprog + 1).ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?.toktype {
+        match tokens
+            .get(tokprog + 1)
+            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+            .toktype
+        {
             TokenType::Colon => (),
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog + 1].place)]),
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[tokprog + 1].place,
+                )])
+            }
         }
-        let fieldtype = match tokens.get(tokprog + 2).ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?.toktype {
-            TokenType::Ident(s) => s,
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog + 2].place)]),
-        };
-        match tokens.get(tokprog + 3).ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?.toktype {
+        let (fieldtype, typetokprog) = parse_type(
+            tokens
+                .get(tokprog + 2..)
+                .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
+        )
+        .map_err(|x| vec![x])?;
+
+        tokprog += typetokprog;
+
+        match tokens
+            .get(tokprog + 2)
+            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?
+            .toktype
+        {
             TokenType::Semicolon => (),
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog + 3].place)]),
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[tokprog + 3].place,
+                )])
+            }
         }
-        tokprog += 4;
+        tokprog += 3;
         fields.push((fieldname, fieldtype, is_public));
     }
 
-    Ok((arena.alloc(Node::Stmt(Stmt::Struct {
-        name: structname,
-        fields: fields,
-        ispublic: ispublic,
-    })), tokprog))
+    Ok((
+        arena.alloc(Node::Stmt(Stmt::Struct {
+            name: structname,
+            fields: fields,
+            ispublic: ispublic,
+        })),
+        tokprog,
+    ))
 }
 
 fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
-    tokens: &[Token<'src>]) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     parse_expr_block(
         arena,
         tokens
@@ -713,17 +842,25 @@ fn parse_stmt<'a, 'src>(
                 ispublic = true;
                 i += 1;
                 continue 'stmtloop;
-            },
+            }
             TokenType::Keyword(s) if s == "const" || s == "mut" => {
                 let stmt = parse_variable(arena, &tokens[i..], ispublic)?;
                 ispublic = false;
                 stmt
             }
-            TokenType::Keyword(s) if s == "fn" => {let stmt = parse_function(arena, &tokens[i..], ispublic)?; ispublic = false; stmt},
+            TokenType::Keyword(s) if s == "fn" => {
+                let stmt = parse_function(arena, &tokens[i..], ispublic)?;
+                ispublic = false;
+                stmt
+            }
             TokenType::Keyword(s) if s == "while" => parse_while(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "for" => parse_for(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
-            TokenType::Keyword(s) if s == "struct" => {let stmt = parse_struct(arena, &tokens[i..], ispublic)?; ispublic = false; stmt},
+            TokenType::Keyword(s) if s == "struct" => {
+                let stmt = parse_struct(arena, &tokens[i..], ispublic)?;
+                ispublic = false;
+                stmt
+            }
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -1352,7 +1489,7 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Stmt(Stmt::Const {
                 name: "x",
-                vartype: "i32",
+                vartype: Type::Normal("i32"),
                 value: Some(arena.alloc(Node::Expr(Expr::Number(314)))),
                 ispublic: false,
             }))
@@ -1371,7 +1508,7 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Stmt(Stmt::Mut {
                 name: "x",
-                vartype: "i32",
+                vartype: Type::Normal("i32"),
                 value: Some(arena.alloc(Node::Expr(Expr::Number(314)))),
                 ispublic: true,
             }))
@@ -1435,7 +1572,7 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
                 name: "main",
                 arguments: vec![],
-                returntype: Some("i32"),
+                returntype: Some(Type::Normal("i32")),
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
                 ispublic: false,
             }))]
@@ -1454,7 +1591,7 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
                 name: "main",
-                arguments: vec![("x", "i32")],
+                arguments: vec![("x", Type::Normal("i32"))],
                 returntype: None,
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
                 ispublic: false,
@@ -1474,8 +1611,8 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
                 name: "main",
-                arguments: vec![("x", "i32")],
-                returntype: Some("i32"),
+                arguments: vec![("x", Type::Normal("i32"))],
+                returntype: Some(Type::Normal("i32")),
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
                 ispublic: false,
             }))]
@@ -1788,11 +1925,18 @@ mod tests {
 
         let output = parse_stmt(&arena, &tokens);
 
-        assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
-            name: "X",
-            fields: vec![("a", "i32", false), ("b", "i32", true), ("c", "i32", false)],
-            ispublic: false,
-        }))]);
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Struct {
+                name: "X",
+                fields: vec![
+                    ("a", Type::Normal("i32"), false),
+                    ("b", Type::Normal("i32"), true),
+                    ("c", Type::Normal("i32"), false)
+                ],
+                ispublic: false,
+            }))]
+        );
     }
 
     #[test]
@@ -1803,11 +1947,14 @@ mod tests {
 
         let output = parse_stmt(&arena, &tokens);
 
-        assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
-            name: "X",
-            fields: vec![],
-            ispublic: false,
-        }))]);
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Struct {
+                name: "X",
+                fields: vec![],
+                ispublic: false,
+            }))]
+        );
     }
 
     #[test]
@@ -1818,10 +1965,70 @@ mod tests {
 
         let output = parse_stmt(&arena, &tokens);
 
-        assert_eq!(output.expect("Function failed for no reason.").0, vec![arena.alloc(Node::Stmt(Stmt::Struct {
-            name: "X",
-            fields: vec![],
-            ispublic: true,
-        }))]);
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Struct {
+                name: "X",
+                fields: vec![],
+                ispublic: true,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_type_test1() {
+        let tokens = lexer("i32").unwrap();
+
+        let output = parse_type(&tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Normal("i32"),
+        );
+    }
+
+    #[test]
+    fn parse_type_test2() {
+        let tokens = lexer("vec<i32>").unwrap();
+
+        let output = parse_type(&tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Generic {
+                genericname: "vec",
+                generictype: Box::new(Type::Normal("i32")),
+            },
+        );
+    }
+
+    #[test]
+    fn parse_type_test3() {
+        let tokens = lexer("(i32, vec<i32>)").unwrap();
+
+        let output = parse_type(&tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Tuple(vec![
+                Box::new(Type::Normal("i32")),
+                Box::new(Type::Generic {
+                    genericname: "vec",
+                    generictype: Box::new(Type::Normal("i32")),
+                }),
+            ]),
+        );
+    }
+
+    #[test]
+    fn parse_type_test4() {
+        let tokens = lexer("()").unwrap();
+
+        let output = parse_type(&tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Unit,
+        );
     }
 }
