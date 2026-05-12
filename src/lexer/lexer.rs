@@ -208,8 +208,7 @@ fn parse_operator<'src>(
 pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
-        "import", "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield",
-        "while", "pub"
+        "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield", "while", "pub",
     ];
     let operators = [
         "->", "?", "+", "-", "*", "/", "..", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">",
