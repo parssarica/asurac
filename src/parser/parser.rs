@@ -379,8 +379,8 @@ fn parse_variable<'a, 'src>(
         let expr = parse_expr(
             arena,
             tokens
-                .get(5..)
-                .ok_or(vec![(ParserError::NoToken, tokens[2].place)])?,
+                .get(tok_prog..)
+                .ok_or(vec![(ParserError::NoToken, tokens[tok_prog - 1].place)])?,
             0,
         )?;
         tok_prog += expr.1;
@@ -805,6 +805,8 @@ fn parse_struct<'a, 'src>(
         tokprog += 3;
         fields.push((fieldname, fieldtype, is_public));
     }
+
+    tokprog += 1;
 
     Ok((
         arena.alloc(Node::Stmt(Stmt::Struct {
