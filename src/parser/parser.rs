@@ -86,7 +86,7 @@ pub enum Type<'a, 'src> {
     Normal(&'src str),
     Generic {
         genericname: &'src str,
-        generictype: Box<Type<'a, 'src>>,
+        generictype: Vec<Box<Type<'a, 'src>>>,
     },
     Tuple(Vec<Box<Type<'a, 'src>>>),
     Array {
@@ -157,9 +157,9 @@ fn parse_type<'a, 'src>(
                 tokprog += 1;
             }
             if types.len() == 0 {
-                return Ok((Type::Unit, tokprog));
+                return Ok((Type::Unit, tokprog + 1));
             } else {
-                return Ok((Type::Tuple(types), tokprog));
+                return Ok((Type::Tuple(types), tokprog + 1));
             }
         }
         TokenType::LeftSquareBracket => {
@@ -209,32 +209,52 @@ fn parse_type<'a, 'src>(
         }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
-    let mut generictype: Option<Box<Type<'a, 'src>>> = None;
+    let mut generictype: Option<Vec<Box<Type<'a, 'src>>>> = None;
     let mut tokprog = 1;
 
     if tokens.get(1).is_some() {
         match tokens[1].toktype {
             TokenType::Operator(s) if s == "<" => {
-                let generictypeprog = {
-                    let (gtypename, gtypeprog) = parse_type(
-                        arena,
-                        tokens
-                            .get(2..)
-                            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
-                    )?;
-                    generictype = Some(Box::new(gtypename));
-                    gtypeprog
-                };
-
-                match tokens
-                    .get(3)
-                    .ok_or(vec![(ParserError::NoToken, tokens[2].place)])?
+                let mut generictypes = Vec::new();
+                let mut i = 2;
+                while tokens
+                    .get(i)
+                    .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?
                     .toktype
+                    != TokenType::Operator(">")
                 {
-                    TokenType::Operator(s) if s == ">" => (),
-                    _ => return Err(vec![(ParserError::UnexpectedToken, tokens[3].place)]),
+                    let generictypeprog = {
+                        let (gtypename, gtypeprog) = parse_type(
+                            arena,
+                            tokens
+                                .get(i..)
+                                .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?,
+                        )?;
+                        generictypes.push(Box::new(gtypename));
+                        gtypeprog
+                    };
+                    match tokens
+                        .get(i + generictypeprog)
+                        .ok_or(vec![(
+                            ParserError::NoToken,
+                            tokens[i + generictypeprog - 1].place,
+                        )])?
+                        .toktype
+                    {
+                        TokenType::Operator(x) if x == ">" => (),
+                        TokenType::Comma => i += 1,
+                        _ => {
+                            return Err(vec![(
+                                ParserError::UnexpectedToken,
+                                tokens[i + generictypeprog].place,
+                            )])
+                        }
+                    }
+
+                    i += generictypeprog;
                 }
-                tokprog = generictypeprog + 3;
+                generictype = Some(generictypes);
+                tokprog += i;
             }
             _ => (),
         }
@@ -2057,7 +2077,7 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             Type::Generic {
                 genericname: "vec",
-                generictype: Box::new(Type::Normal("i32")),
+                generictype: vec![Box::new(Type::Normal("i32"))],
             },
         );
     }
@@ -2076,7 +2096,7 @@ mod tests {
                 Box::new(Type::Normal("i32")),
                 Box::new(Type::Generic {
                     genericname: "vec",
-                    generictype: Box::new(Type::Normal("i32")),
+                    generictype: vec![Box::new(Type::Normal("i32"))],
                 }),
             ]),
         );
@@ -2143,6 +2163,30 @@ mod tests {
                 size: None,
                 arrtype: Box::new(Type::Normal("i32")),
             },
+        );
+    }
+
+    #[test]
+    fn parse_type_test8() {
+        let tokens = lexer("type<i32, i32, (i32, i32)>").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Generic {
+                genericname: "type",
+                generictype: vec![
+                    Box::new(Type::Normal("i32")),
+                    Box::new(Type::Normal("i32")),
+                    Box::new(Type::Tuple(vec![
+                        Box::new(Type::Normal("i32")),
+                        Box::new(Type::Normal("i32")),
+                    ])),
+                ],
+            }
         );
     }
 }
