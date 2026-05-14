@@ -96,6 +96,7 @@ pub enum Type<'a, 'src> {
     Slice {
         slicetype: Box<Type<'a, 'src>>,
     },
+    Pointer(Box<Type<'a, 'src>>),
     Unit,
 }
 
@@ -131,10 +132,11 @@ fn parse_type<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(Type<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let name = match tokens[0].toktype {
-        TokenType::Ident(s) => s,
+    let mut parsedtype: Option<Type<'a, 'src>> = None;
+    let mut tokprog = 1;
+    let name: Option<&'src str> = match tokens[0].toktype {
+        TokenType::Ident(s) => Some(s),
         TokenType::LeftParenthesis => {
-            let mut tokprog = 1;
             let mut types: Vec<Box<Type<'a, 'src>>> = Vec::new();
             while tokens
                 .get(tokprog)
@@ -156,14 +158,17 @@ fn parse_type<'a, 'src>(
                 }
                 tokprog += 1;
             }
-            if types.len() == 0 {
-                return Ok((Type::Unit, tokprog + 1));
+            parsedtype = Some(if types.len() == 0 {
+                Type::Unit
             } else {
-                return Ok((Type::Tuple(types), tokprog + 1));
-            }
+                Type::Tuple(types)
+            });
+
+            tokprog += 1;
+
+            None
         }
         TokenType::LeftSquareBracket => {
-            let mut tokprog = 1;
             let (arrsize, sztokprog, isslice) = match tokens
                 .get(tokprog)
                 .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
@@ -193,30 +198,28 @@ fn parse_type<'a, 'src>(
                     .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?,
             )?;
             tokprog += tytokprog;
-            return Ok((
-                if isslice {
-                    Type::Slice {
-                        slicetype: Box::new(arrtype),
-                    }
-                } else {
-                    Type::Array {
-                        size: arrsize,
-                        arrtype: Box::new(arrtype),
-                    }
-                },
-                tokprog,
-            ));
+            parsedtype = Some(if isslice {
+                Type::Slice {
+                    slicetype: Box::new(arrtype),
+                }
+            } else {
+                Type::Array {
+                    size: arrsize,
+                    arrtype: Box::new(arrtype),
+                }
+            });
+
+            None
         }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
     let mut generictype: Option<Vec<Box<Type<'a, 'src>>>> = None;
-    let mut tokprog = 1;
 
-    if tokens.get(1).is_some() {
-        match tokens[1].toktype {
+    if tokens.get(tokprog).is_some() {
+        match tokens[tokprog].toktype {
             TokenType::Operator(s) if s == "<" => {
                 let mut generictypes = Vec::new();
-                let mut i = 2;
+                let mut i = tokprog + 1;
                 while tokens
                     .get(i)
                     .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?
@@ -254,22 +257,43 @@ fn parse_type<'a, 'src>(
                     i += generictypeprog;
                 }
                 generictype = Some(generictypes);
-                tokprog += i;
+                tokprog = i + 1;
             }
             _ => (),
         }
     }
 
-    Ok((
-        match generictype {
-            Some(s) => Type::Generic {
-                genericname: name,
-                generictype: s,
+    parsedtype = Some({
+        let mut parsedcur = match name {
+            Some(x) => match generictype {
+                Some(s) => Type::Generic {
+                    genericname: x,
+                    generictype: s,
+                },
+                None => Type::Normal(x),
             },
-            None => Type::Normal(name),
-        },
-        tokprog,
-    ))
+            None => parsedtype.unwrap(),
+        };
+
+        let tokprog_init = tokprog;
+
+        while let Some(tok) = tokens.get(tokprog) {
+            if tok.toktype != TokenType::Operator("*") {
+                tokprog -= 1;
+                break;
+            }
+            parsedcur = Type::Pointer(Box::new(parsedcur));
+            tokprog += 1;
+        }
+
+        if tokprog_init < tokens.len() {
+            tokprog += 1;
+        }
+
+        parsedcur
+    });
+
+    Ok((parsedtype.unwrap(), tokprog))
 }
 
 fn parse_function<'a, 'src>(
@@ -2201,6 +2225,30 @@ mod tests {
                     ])),
                 ],
             }
+        );
+    }
+
+    #[test]
+    fn parse_type_test9() {
+        let tokens = lexer("type<i32, i32, (i32, i32)>**").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Pointer(Box::new(Type::Pointer(Box::new(Type::Generic {
+                genericname: "type",
+                generictype: vec![
+                    Box::new(Type::Normal("i32")),
+                    Box::new(Type::Normal("i32")),
+                    Box::new(Type::Tuple(vec![
+                        Box::new(Type::Normal("i32")),
+                        Box::new(Type::Normal("i32")),
+                    ])),
+                ],
+            }))))
         );
     }
 }
