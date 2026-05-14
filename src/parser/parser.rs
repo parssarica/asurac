@@ -52,6 +52,7 @@ pub enum Stmt<'a, 'src> {
         fields: Vec<(&'src str, Type<'a, 'src>, bool)>,
         ispublic: bool,
     },
+    Return(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -916,6 +917,33 @@ fn parse_struct<'a, 'src>(
     ))
 }
 
+fn parse_return<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let expr = parse_expr(
+        arena,
+        tokens
+            .get(1..)
+            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+        0,
+    )?;
+    match tokens
+        .get(expr.1 + 1)
+        .ok_or(vec![(ParserError::NoToken, tokens[expr.1].place)])?
+        .toktype
+    {
+        TokenType::Semicolon => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[expr.1 + 1].place,
+            )])
+        }
+    }
+    Ok((arena.alloc(Node::Stmt(Stmt::Return(expr.0))), expr.1 + 2))
+}
+
 fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -961,6 +989,7 @@ fn parse_stmt<'a, 'src>(
                 ispublic = false;
                 stmt
             }
+            TokenType::Keyword(s) if s == "return" => parse_return(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -2249,6 +2278,22 @@ mod tests {
                     ])),
                 ],
             }))))
+        );
+    }
+
+    #[test]
+    fn parse_return_test() {
+        let tokens = lexer("return 314;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Return(
+                arena.alloc(Node::Expr(Expr::Number(314)))
+            )))]
         );
     }
 }
