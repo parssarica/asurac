@@ -61,12 +61,12 @@ pub enum Expr<'a, 'src> {
     StrLiteral(Cow<'src, [u8]>),
     Tuple(Vec<&'a Node<'a, 'src>>),
     Binary {
-        op: TokenType<'src>,
+        op: Cow<'src, str>,
         left: &'a Node<'a, 'src>,
         right: &'a Node<'a, 'src>,
     },
     Unary {
-        op: TokenType<'src>,
+        op: Cow<'src, str>,
         expr: &'a Node<'a, 'src>,
     },
     If {
@@ -1241,7 +1241,7 @@ fn parse_expr<'a, 'src>(
         TokenType::Ident(x) => arena.alloc(Node::Expr(Expr::Ident(x))),
         TokenType::StrLiteral(x) => arena.alloc(Node::Expr(Expr::StrLiteral(x.clone()))),
         TokenType::Operator(x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
-            op: tokens[0].toktype.clone(),
+            op: tokens[0].get_str(),
             expr: {
                 let (expr, tokprog) = parse_expr(
                     arena,
@@ -1279,19 +1279,33 @@ fn parse_expr<'a, 'src>(
     let mut right;
 
     while let Some(tok) = tokens.get(i) {
+        let mut op_str: Cow<'src, str> = tok.get_str();
         let tok_str = {
-            let s = tok.get_str();
-            if is_postfix(&s) {
-                "POSTFIX".to_string()
+            if is_postfix(&op_str) {
+                "POSTFIX"
             } else {
-                s
+                if op_str == "*" {
+                    match tokens
+                        .get(i + 1)
+                        .ok_or(vec![(ParserError::NoToken, tokens[i].place)])?
+                        .toktype
+                    {
+                        TokenType::Operator(s) if s == "*" => {
+                            op_str.to_mut().push('*');
+                            i += 1;
+                        }
+                        _ => (),
+                    }
+                }
+                op_str.as_ref()
             }
         };
-        if !is_infix(&tok_str) && tok_str != "POSTFIX" {
+
+        if !is_infix(tok_str) && tok_str != "POSTFIX" {
             break;
         }
 
-        let prec = operator_precedence(&tok_str);
+        let prec = operator_precedence(tok_str);
 
         if prec <= min_bp {
             break;
@@ -1320,7 +1334,7 @@ fn parse_expr<'a, 'src>(
             )?;
 
             arena.alloc(Node::Expr(Expr::Binary {
-                op: tok.toktype.clone(),
+                op: op_str,
                 left: left,
                 right: right,
             }))
@@ -1347,7 +1361,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+"),
+                op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Number(34))),
             }))
@@ -1365,9 +1379,9 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+"),
+                op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Unary {
-                    op: TokenType::Operator("-"),
+                    op: Cow::Borrowed("-"),
                     expr: arena.alloc(Node::Expr(Expr::Number(12)))
                 })),
                 right: arena.alloc(Node::Expr(Expr::Number(34))),
@@ -1386,10 +1400,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+"),
+                op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Unary {
-                    op: TokenType::Operator("-"),
+                    op: Cow::Borrowed("-"),
                     expr: arena.alloc(Node::Expr(Expr::Number(34)))
                 })),
             }))
@@ -1407,10 +1421,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+"),
+                op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("*"),
+                    op: Cow::Borrowed("*"),
                     left: arena.alloc(Node::Expr(Expr::Number(34))),
                     right: arena.alloc(Node::Expr(Expr::Number(56))),
                 })),
@@ -1429,10 +1443,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("*"),
+                op: Cow::Borrowed("*"),
                 left: arena.alloc(Node::Expr(Expr::Number(12))),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+"),
+                    op: Cow::Borrowed("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(34))),
                     right: arena.alloc(Node::Expr(Expr::Number(56))),
                 })),
@@ -1451,14 +1465,14 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("*"),
+                op: Cow::Borrowed("*"),
                 left: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+"),
+                    op: Cow::Borrowed("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(12))),
                     right: arena.alloc(Node::Expr(Expr::Number(34))),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+"),
+                    op: Cow::Borrowed("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(56))),
                     right: arena.alloc(Node::Expr(Expr::Number(78))),
                 })),
@@ -1477,10 +1491,10 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("**"),
+                op: Cow::Owned("**".to_string()),
                 left: arena.alloc(Node::Expr(Expr::Number(2))),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("**"),
+                    op: Cow::Owned("**".to_string()),
                     left: arena.alloc(Node::Expr(Expr::Number(3))),
                     right: arena.alloc(Node::Expr(Expr::Number(4))),
                 }))
@@ -1499,14 +1513,14 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
-                op: TokenType::Operator("+"),
+                op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("*"),
+                    op: Cow::Borrowed("*"),
                     left: arena.alloc(Node::Expr(Expr::Number(2))),
                     right: arena.alloc(Node::Expr(Expr::Number(3))),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("/"),
+                    op: Cow::Borrowed("/"),
                     left: arena.alloc(Node::Expr(Expr::Number(4))),
                     right: arena.alloc(Node::Expr(Expr::Number(2))),
                 }))
@@ -1543,9 +1557,9 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Unary {
-                op: TokenType::Operator("-"),
+                op: Cow::Borrowed("-"),
                 expr: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+"),
+                    op: Cow::Borrowed("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(1))),
                     right: arena.alloc(Node::Expr(Expr::Number(2))),
                 })),
@@ -1605,7 +1619,7 @@ mod tests {
                 arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
                     Expr::Block(vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(
                         Node::Expr(Expr::Binary {
-                            op: TokenType::Operator("="),
+                            op: Cow::Borrowed("="),
                             left: arena.alloc(Node::Expr(Expr::Ident("x"))),
                             right: arena.alloc(Node::Expr(Expr::Number(314))),
                         })
@@ -1727,7 +1741,7 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::While {
                 cond: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("<"),
+                    op: Cow::Borrowed("<"),
                     left: arena.alloc(Node::Expr(Expr::Ident("x"))),
                     right: arena.alloc(Node::Expr(Expr::Number(10))),
                 })),
@@ -1748,17 +1762,17 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::For {
                 init: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("="),
+                    op: Cow::Borrowed("="),
                     left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(0))),
                 }))),
                 cond: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("<"),
+                    op: Cow::Borrowed("<"),
                     left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(10))),
                 }))),
                 update: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+="),
+                    op: Cow::Borrowed("+="),
                     left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(1))),
                 }))),
@@ -1798,13 +1812,13 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::For {
                 init: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("="),
+                    op: Cow::Borrowed("="),
                     left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(0))),
                 }))),
                 cond: None,
                 update: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("+="),
+                    op: Cow::Borrowed("+="),
                     left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(1))),
                 }))),
@@ -1826,7 +1840,7 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::For {
                 init: None,
                 cond: Some(arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator("<"),
+                    op: Cow::Borrowed("<"),
                     left: arena.alloc(Node::Expr(Expr::Ident("i"))),
                     right: arena.alloc(Node::Expr(Expr::Number(10))),
                 }))),
@@ -1904,7 +1918,7 @@ mod tests {
             output.expect("Function failed for no reason").0,
             arena.alloc(Node::Expr(Expr::If {
                 condition: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator(">"),
+                    op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident("a"))),
                     right: arena.alloc(Node::Expr(Expr::Ident("b"))),
                 })),
@@ -1926,7 +1940,7 @@ mod tests {
             output.expect("Function failed for no reason").0,
             arena.alloc(Node::Expr(Expr::If {
                 condition: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator(">"),
+                    op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident("a"))),
                     right: arena.alloc(Node::Expr(Expr::Ident("b"))),
                 })),
@@ -1953,7 +1967,7 @@ mod tests {
             output.expect("Function failed for no reason").0,
             arena.alloc(Node::Expr(Expr::If {
                 condition: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator(">"),
+                    op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident("a"))),
                     right: arena.alloc(Node::Expr(Expr::Ident("b"))),
                 })),
@@ -1975,14 +1989,14 @@ mod tests {
             output.expect("Function failed for no reason").0,
             arena.alloc(Node::Expr(Expr::If {
                 condition: arena.alloc(Node::Expr(Expr::Binary {
-                    op: TokenType::Operator(">"),
+                    op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident("a"))),
                     right: arena.alloc(Node::Expr(Expr::Ident("b"))),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
                 elsebranch: Some(arena.alloc(Node::Expr(Expr::If {
                     condition: arena.alloc(Node::Expr(Expr::Binary {
-                        op: TokenType::Operator("<"),
+                        op: Cow::Borrowed("<"),
                         left: arena.alloc(Node::Expr(Expr::Ident("a"))),
                         right: arena.alloc(Node::Expr(Expr::Ident("b"))),
                     })),

@@ -39,26 +39,26 @@ pub enum LexerError {
 }
 
 impl<'src> Token<'src> {
-    pub fn get_str(&self) -> String {
+    pub fn get_str(&self) -> Cow<'src, str> {
         match self.toktype {
-            TokenType::Ident(ref s) => s.to_string(),
-            TokenType::Keyword(ref s) => s.to_string(),
-            TokenType::Operator(ref s) => s.to_string(),
-            TokenType::Number(n) => format!("{}", n),
-            TokenType::StrLiteral(ref n) => String::from_utf8_lossy(n).to_string(),
-            TokenType::Colon => ":".to_string(),
-            TokenType::Semicolon => ";".to_string(),
-            TokenType::LeftParenthesis => "(".to_string(),
-            TokenType::RightParenthesis => ")".to_string(),
-            TokenType::LeftSquareBracket => "[".to_string(),
-            TokenType::RightSquareBracket => "]".to_string(),
-            TokenType::LeftCurlyBracket => "{".to_string(),
-            TokenType::RightCurlyBracket => "}".to_string(),
-            TokenType::Comma => ",".to_string(),
-            TokenType::Arrow => "->".to_string(),
-            TokenType::FatArrow => "=>".to_string(),
-            TokenType::Dot => ".".to_string(),
-            TokenType::Underscore => "_".to_string(),
+            TokenType::Ident(ref s) => Cow::Borrowed(s),
+            TokenType::Keyword(ref s) => Cow::Borrowed(s),
+            TokenType::Operator(ref s) => Cow::Borrowed(s),
+            TokenType::Number(n) => Cow::Owned(format!("{}", n)),
+            TokenType::StrLiteral(ref n) => Cow::Owned(String::from_utf8_lossy(n).to_string()),
+            TokenType::Colon => Cow::Borrowed(":"),
+            TokenType::Semicolon => Cow::Borrowed(";"),
+            TokenType::LeftParenthesis => Cow::Borrowed("("),
+            TokenType::RightParenthesis => Cow::Borrowed(")"),
+            TokenType::LeftSquareBracket => Cow::Borrowed("["),
+            TokenType::RightSquareBracket => Cow::Borrowed("]"),
+            TokenType::LeftCurlyBracket => Cow::Borrowed("{"),
+            TokenType::RightCurlyBracket => Cow::Borrowed("}"),
+            TokenType::Comma => Cow::Borrowed(","),
+            TokenType::Arrow => Cow::Borrowed("->"),
+            TokenType::FatArrow => Cow::Borrowed("=>"),
+            TokenType::Dot => Cow::Borrowed("."),
+            TokenType::Underscore => Cow::Borrowed("_"),
             TokenType::Undefined => unreachable!(),
         }
     }
@@ -212,8 +212,8 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
     ];
     let operators = [
         "->", "?", "+", "-", "*", "/", "..", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">",
-        "<=", ">=", "<<", ">>", "&", "|", "~", "**", "^", "%", "+=", "-=", "*=", "/=", "&=", "|=",
-        "<<=", ">>=", "%=", "~=", "^=",
+        "<=", ">=", "<<", ">>", "&", "|", "~", "^", "%", "+=", "-=", "*=", "/=", "&=", "|=", "<<=",
+        ">>=", "%=", "~=", "^=",
     ];
     let whitespace = [' ', '\t', '\r', '\n'];
     let mut i: usize = 0;
