@@ -80,6 +80,10 @@ pub enum Expr<'a, 'src> {
         func: &'a Node<'a, 'src>,
         args: Vec<&'a Node<'a, 'src>>,
     },
+    New {
+        islocal: bool,
+        ty: Type<'a, 'src>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -1326,6 +1330,23 @@ fn parse_expr<'a, 'src>(
 
             l
         }
+        TokenType::Keyword(s) if *s == "local" || *s == "new" => {
+            let mut tokprog = 1;
+            let islocal = if *s == "local" {
+                tokprog += 1;
+                true
+            } else {
+                false
+            };
+            let (ty, tokprog2) = parse_type(&arena, &tokens[tokprog..])?;
+
+            i += tokprog + tokprog2 - 1;
+
+            arena.alloc(Node::Expr(Expr::New {
+                islocal: islocal,
+                ty: ty,
+            }))
+        }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
     let mut tok_prog;
@@ -2294,6 +2315,74 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::Return(
                 arena.alloc(Node::Expr(Expr::Number(314)))
             )))]
+        );
+    }
+
+    #[test]
+    fn parse_memalloc_test1() {
+        let tokens = lexer("new i32").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason."),
+            (
+                &*arena.alloc(Node::Expr(Expr::New {
+                    islocal: false,
+                    ty: Type::Normal("i32"),
+                })),
+                2
+            )
+        );
+    }
+
+    #[test]
+    fn parse_memalloc_test2() {
+        let tokens = lexer("local new i32").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason."),
+            (
+                &*arena.alloc(Node::Expr(Expr::New {
+                    islocal: true,
+                    ty: Type::Normal("i32"),
+                })),
+                3
+            )
+        );
+    }
+
+    #[test]
+    fn parse_memalloc_test3() {
+        let tokens = lexer("mut x: [_]i32 = new [3]i32;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Mut {
+                name: "x",
+                vartype: Type::Array {
+                    size: None,
+                    arrtype: Box::new(Type::Normal("i32")),
+                },
+                value: Some(arena.alloc(Node::Expr(Expr::New {
+                    islocal: false,
+                    ty: Type::Array {
+                        size: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
+                        arrtype: Box::new(Type::Normal("i32")),
+                    },
+                }))),
+                ispublic: false,
+            }))],
         );
     }
 }
