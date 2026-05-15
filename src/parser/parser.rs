@@ -1,3 +1,4 @@
+use crate::common::Either;
 use crate::lexer::lexer::{lexer, Token, TokenType};
 use crate::CodePlace;
 use std::borrow::Cow;
@@ -82,7 +83,7 @@ pub enum Expr<'a, 'src> {
     },
     New {
         islocal: bool,
-        ty: Type<'a, 'src>,
+        ty: Either<Type<'a, 'src>, &'a Node<'a, 'src>>,
     },
     StructObj {
         name: &'src str,
@@ -1298,8 +1299,17 @@ fn parse_struct_obj<'a, 'src>(
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let name = match tokens[0].toktype {
         TokenType::Ident(s) => s,
-        _ => unreachable!(),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
+
+    match tokens
+        .get(1)
+        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
+        .toktype
+    {
+        TokenType::LeftCurlyBracket => (),
+        _ => return Err(vec![(ParserError::NoToken, tokens[1].place)]),
+    }
 
     let mut tokprog = 2;
     let mut endedcorrectly = false;
@@ -1368,7 +1378,7 @@ fn parse_struct_obj<'a, 'src>(
             name: name,
             fields: fields,
         })),
-        tokprog,
+        tokprog + 1,
     ))
 }
 
@@ -1430,7 +1440,13 @@ fn parse_expr<'a, 'src>(
             } else {
                 false
             };
-            let (ty, tokprog2) = parse_type(&arena, &tokens[tokprog..])?;
+            let (ty, tokprog2) = match parse_struct_obj(arena, &tokens[tokprog..]) {
+                Ok(x) => (Either::Right(x.0), x.1),
+                Err(_) => {
+                    let (ty, typrog) = parse_type(&arena, &tokens[tokprog..])?;
+                    (Either::Left(ty), typrog)
+                }
+            };
 
             i += tokprog + tokprog2 - 1;
 
@@ -2423,7 +2439,7 @@ mod tests {
             (
                 &*arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
-                    ty: Type::Normal("i32"),
+                    ty: Either::Left(Type::Normal("i32")),
                 })),
                 2
             )
@@ -2443,7 +2459,7 @@ mod tests {
             (
                 &*arena.alloc(Node::Expr(Expr::New {
                     islocal: true,
-                    ty: Type::Normal("i32"),
+                    ty: Either::Left(Type::Normal("i32")),
                 })),
                 3
             )
@@ -2468,10 +2484,35 @@ mod tests {
                 },
                 value: Some(arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
-                    ty: Type::Array {
+                    ty: Either::Left(Type::Array {
                         size: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
                         arrtype: Box::new(Type::Normal("i32")),
-                    },
+                    }),
+                }))),
+                ispublic: false,
+            }))],
+        );
+    }
+
+    #[test]
+    fn parse_memalloc_test4() {
+        let tokens = lexer("mut x: Container = new Container {a: b};").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Mut {
+                name: "x",
+                vartype: Type::Normal("Container"),
+                value: Some(arena.alloc(Node::Expr(Expr::New {
+                    islocal: false,
+                    ty: Either::Right(arena.alloc(Node::Expr(Expr::StructObj {
+                        name: "Container",
+                        fields: vec![("a", arena.alloc(Node::Expr(Expr::Ident("b"))))],
+                    }))),
                 }))),
                 ispublic: false,
             }))],
@@ -2496,10 +2537,10 @@ mod tests {
                         "data",
                         arena.alloc(Node::Expr(Expr::New {
                             islocal: false,
-                            ty: Type::Generic {
+                            ty: Either::Left(Type::Generic {
                                 genericname: "vec",
                                 generictype: vec![Box::new(Type::Normal("string"))]
-                            }
+                            })
                         }))
                     )
                 ],
