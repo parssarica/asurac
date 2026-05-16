@@ -429,6 +429,20 @@ fn parse_function<'a, 'src>(
 
     tokprog += tokprog2;
 
+    match tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+    {
+        TokenType::RightCurlyBracket => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 4].place,
+            )])
+        }
+    }
+
     let finalast = arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
         name: funcname,
         arguments: arguments,
@@ -437,7 +451,7 @@ fn parse_function<'a, 'src>(
         ispublic: ispublic,
     }));
 
-    Ok((finalast, tokprog))
+    Ok((finalast, tokprog + 1))
 }
 
 fn parse_variable<'a, 'src>(
@@ -1014,17 +1028,19 @@ fn parse_stmt<'a, 'src>(
             _ => {
                 let (expr, tokprog) = parse_expr(&arena, &tokens[i..], 0)?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(expr)));
-                match tokens
-                    .get(tokprog + i)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + i - 1].place)])?
-                    .toktype
-                {
-                    TokenType::Semicolon => (),
-                    _ => {
-                        return Err(vec![(
-                            ParserError::UnexpectedToken,
-                            tokens[tokprog + i].place,
-                        )])
+                if expr_require_semicolon(expr) {
+                    match tokens
+                        .get(tokprog + i)
+                        .ok_or(vec![(ParserError::NoToken, tokens[tokprog + i - 1].place)])?
+                        .toktype
+                    {
+                        TokenType::Semicolon => (),
+                        _ => {
+                            return Err(vec![(
+                                ParserError::UnexpectedToken,
+                                tokens[tokprog + i].place,
+                            )])
+                        }
                     }
                 }
                 (&*e, tokprog + 1)
@@ -1103,6 +1119,13 @@ fn is_infix(s: &str) -> bool {
 
 fn is_postfix(s: &str) -> bool {
     s == "." || s == "(" || s == "[" || s == "->"
+}
+
+fn expr_require_semicolon<'a, 'src>(s: &'a Node<'a, 'src>) -> bool {
+    match s {
+        Node::Expr(Expr::If { .. }) | Node::Expr(Expr::Block(_)) => false,
+        _ => true,
+    }
 }
 
 fn parse_function_call<'a, 'src>(
@@ -1301,7 +1324,7 @@ fn parse_if_expr<'a, 'src>(
             then: body,
             elsebranch: elsebranch,
         })),
-        tokprog + tokprog_body + tokprog_else,
+        tokprog + tokprog_body + tokprog_else - 1,
     ))
 }
 
@@ -2214,6 +2237,37 @@ mod tests {
                     elsebranch: Some(arena.alloc(Node::Expr(Expr::Block(vec![])))),
                 }))),
             }))
+        );
+    }
+
+    #[test]
+    fn parse_if_test5() {
+        let arena = Arena::new();
+
+        let tokens = lexer("const max: i32 = if (a > b) {return a;} else {return b;};").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Const {
+                name: "max",
+                vartype: Type::Normal("i32"),
+                value: Some(arena.alloc(Node::Expr(Expr::If {
+                    condition: arena.alloc(Node::Expr(Expr::Binary {
+                        op: Cow::Borrowed(">"),
+                        left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                        right: arena.alloc(Node::Expr(Expr::Ident("b"))),
+                    })),
+                    then: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
+                        Stmt::Return(arena.alloc(Node::Expr(Expr::Ident("a"))))
+                    ))]))),
+                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(
+                        Node::Stmt(Stmt::Return(arena.alloc(Node::Expr(Expr::Ident("b")))))
+                    )])))),
+                }))),
+                ispublic: false,
+            }))]
         );
     }
 
