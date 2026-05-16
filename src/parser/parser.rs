@@ -1015,12 +1015,17 @@ fn parse_stmt<'a, 'src>(
                 let (expr, tokprog) = parse_expr(&arena, &tokens[i..], 0)?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(expr)));
                 match tokens
-                    .get(tokprog)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+                    .get(tokprog + i)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + i - 1].place)])?
                     .toktype
                 {
                     TokenType::Semicolon => (),
-                    _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+                    _ => {
+                        return Err(vec![(
+                            ParserError::UnexpectedToken,
+                            tokens[tokprog + i].place,
+                        )])
+                    }
                 }
                 (&*e, tokprog + 1)
             }
@@ -1248,8 +1253,10 @@ fn parse_if_expr<'a, 'src>(
     {
         TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog + 1..], 0)?,
         _ => {
-            let (stmt, tokprog_body) = parse_stmt(arena, &tokens[tokprog + 1..])?;
-            (&*arena.alloc(Node::Expr(Expr::Block(stmt))), tokprog_body)
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 1].place,
+            )])
         }
     };
 
@@ -2135,7 +2142,7 @@ mod tests {
     fn parse_if_test2() {
         let arena = Arena::new();
 
-        let tokens = lexer("if (a > b) fnc();").unwrap();
+        let tokens = lexer("if (a > b) {fnc();}").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 

@@ -6,7 +6,9 @@ pub struct Container {
 }
 
 fn process_registry(id: i32) -> result<Container*, i32> {
-    if (id < 0) return 403;
+    if (id < 0) {
+        return 403;
+    }
     
     mut c: Container* = new Container { 
         id: id, 
@@ -35,7 +37,6 @@ fn main() -> i32 {
     }
 
     // For Loop: Standard C-style index iteration
-    // whitespace is ignored, semicolons are mandatory
     for (mut i: i32 = 0; i < 3; i++;) {
         printfln("Standard for index: %d", i);
     }
@@ -80,14 +81,15 @@ fn main() -> i32 {
     const forced: string = owner->data.get(0) value or panic "Critical OOB";
     const fallback: string = owner->data.get(99) value or default "None";
 
-    // Match and If Expressions
+    // Match and If Expressions (Curly braces mandatory for block forms)
     const status_label: string = match (current_state) {
         util.State.ON  => "Running",
         util.State.OFF => "Idle",
         _              => "Error"
     };
 
-    const is_valid: bool = if (id_val > 100) true else false;
+    // If expressions now strictly require curly braces around branches
+    const is_valid: bool = if (id_val > 100) { true } else { false };
 
     // --- 5. OPERATORS & SYSCALLS ---
     
