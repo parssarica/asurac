@@ -89,6 +89,10 @@ pub enum Expr<'a, 'src> {
         name: &'src str,
         fields: Vec<(&'src str, &'a Node<'a, 'src>)>,
     },
+    Member {
+        obj: &'a Node<'a, 'src>,
+        field: &'src str,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -1502,6 +1506,20 @@ fn parse_expr<'a, 'src>(
                     tok_prog = tok_prog2;
                     left_val
                 }
+                TokenType::Dot => {
+                    tok_prog = 1;
+                    arena.alloc(Node::Expr(Expr::Member {
+                        obj: left,
+                        field: match tokens
+                            .get(i)
+                            .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?
+                            .toktype
+                        {
+                            TokenType::Ident(s) => s,
+                            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[i].place)]),
+                        },
+                    }))
+                }
                 _ => unreachable!(),
             }
         } else {
@@ -2562,6 +2580,47 @@ mod tests {
                 name: "Container",
                 fields: vec![],
             }))
+        );
+    }
+
+    #[test]
+    fn parse_member_access_test1() {
+        let tokens = lexer("structobj.fielda").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Member {
+                obj: arena.alloc(Node::Expr(Expr::Ident("structobj"))),
+                field: "fielda",
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_member_access_test2() {
+        let tokens = lexer("const x: i32 = structobj.fielda.fieldb;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Const {
+                name: "x",
+                vartype: Type::Normal("i32"),
+                value: Some(arena.alloc(Node::Expr(Expr::Member {
+                    obj: arena.alloc(Node::Expr(Expr::Member {
+                        obj: arena.alloc(Node::Expr(Expr::Ident("structobj"))),
+                        field: "fielda",
+                    })),
+                    field: "fieldb",
+                }))),
+                ispublic: false
+            }))]
         );
     }
 }
