@@ -92,6 +92,7 @@ pub enum Expr<'a, 'src> {
     Member {
         obj: &'a Node<'a, 'src>,
         field: &'src str,
+        dereferencing: bool,
     },
 }
 
@@ -1096,7 +1097,7 @@ fn is_infix(s: &str) -> bool {
 }
 
 fn is_postfix(s: &str) -> bool {
-    s == "." || s == "(" || s == "["
+    s == "." || s == "(" || s == "[" || s == "->"
 }
 
 fn parse_function_call<'a, 'src>(
@@ -1506,7 +1507,8 @@ fn parse_expr<'a, 'src>(
                     tok_prog = tok_prog2;
                     left_val
                 }
-                TokenType::Dot => {
+                TokenType::Dot | TokenType::Arrow => {
+                    let dereferencing = matches!(tok.toktype, TokenType::Arrow);
                     tok_prog = 1;
                     arena.alloc(Node::Expr(Expr::Member {
                         obj: left,
@@ -1518,6 +1520,7 @@ fn parse_expr<'a, 'src>(
                             TokenType::Ident(s) => s,
                             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[i].place)]),
                         },
+                        dereferencing: dereferencing,
                     }))
                 }
                 _ => unreachable!(),
@@ -2596,6 +2599,7 @@ mod tests {
             arena.alloc(Node::Expr(Expr::Member {
                 obj: arena.alloc(Node::Expr(Expr::Ident("structobj"))),
                 field: "fielda",
+                dereferencing: false,
             }))
         );
     }
@@ -2616,11 +2620,31 @@ mod tests {
                     obj: arena.alloc(Node::Expr(Expr::Member {
                         obj: arena.alloc(Node::Expr(Expr::Ident("structobj"))),
                         field: "fielda",
+                        dereferencing: false,
                     })),
                     field: "fieldb",
+                    dereferencing: false,
                 }))),
-                ispublic: false
+                ispublic: false,
             }))]
+        );
+    }
+
+    #[test]
+    fn parse_member_access_test3() {
+        let tokens = lexer("structobj->fielda").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Member {
+                obj: arena.alloc(Node::Expr(Expr::Ident("structobj"))),
+                field: "fielda",
+                dereferencing: true,
+            }))
         );
     }
 }
