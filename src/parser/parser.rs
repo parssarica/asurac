@@ -1584,11 +1584,11 @@ fn parse_expr<'a, 'src>(
                     }))
                 }
                 TokenType::Operator(s) if s == "++" => {
-                    tok_prog = 1;
+                    tok_prog = 0;
                     arena.alloc(Node::Expr(Expr::IncrementPostfix(left)))
                 }
                 TokenType::Operator(s) if s == "--" => {
-                    tok_prog = 1;
+                    tok_prog = 0;
                     arena.alloc(Node::Expr(Expr::DecrementPostfix(left)))
                 }
                 _ => unreachable!(),
@@ -2809,6 +2809,27 @@ mod tests {
             arena.alloc(Node::Expr(Expr::DecrementPrefix(
                 arena.alloc(Node::Expr(Expr::Ident("i")))
             )))
+        );
+    }
+
+    #[test]
+    fn parse_postfix_test() {
+        let tokens = lexer("const x: i32 = i++;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Const {
+                name: "x",
+                vartype: Type::Normal("i32"),
+                value: Some(arena.alloc(Node::Expr(Expr::IncrementPostfix(
+                    arena.alloc(Node::Expr(Expr::Ident("i")))
+                )))),
+                ispublic: false,
+            }))]
         );
     }
 }
