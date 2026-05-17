@@ -98,6 +98,7 @@ pub enum Expr<'a, 'src> {
     IncrementPostfix(&'a Node<'a, 'src>),
     DecrementPrefix(&'a Node<'a, 'src>),
     DecrementPostfix(&'a Node<'a, 'src>),
+    Array(Vec<&'a Node<'a, 'src>>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -125,6 +126,7 @@ pub enum ParserError {
     NoToken,
     UnclosedParenthesis,
     UnclosedCurlyBracket,
+    UnclosedSquareBracket,
 }
 
 fn operator_precedence(op: &str) -> u8 {
@@ -1464,6 +1466,35 @@ fn parse_expr<'a, 'src>(
             i += tok_prog;
 
             l
+        }
+        TokenType::LeftSquareBracket => {
+            let mut endedcorrectly = false;
+            let mut items = Vec::new();
+            let mut expr;
+            let begin = i;
+            while let Some(tok) = tokens.get(i) {
+                match tok.toktype {
+                    TokenType::RightSquareBracket => {
+                        endedcorrectly = true;
+                        i += 1;
+                        break;
+                    }
+                    TokenType::Comma => i += 1,
+                    _ if i == begin => (),
+                    _ => return Err(vec![(ParserError::NoToken, tokens[i].place)]),
+                }
+                expr = parse_expr(arena, &tokens[i..], 0)?;
+                items.push(expr.0);
+                i += expr.1;
+            }
+            if !endedcorrectly {
+                return Err(vec![(
+                    ParserError::UnclosedSquareBracket,
+                    tokens[i - 1].place,
+                )]);
+            }
+
+            arena.alloc(Node::Expr(Expr::Array(items)))
         }
         TokenType::Keyword(s) if *s == "if" => {
             let (l, tok_prog) = parse_if_expr(arena, &tokens)?;
@@ -2830,6 +2861,24 @@ mod tests {
                 )))),
                 ispublic: false,
             }))]
+        );
+    }
+
+    #[test]
+    fn parse_array_test() {
+        let tokens = lexer("[1, 2, 3]").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Array(vec![
+                arena.alloc(Node::Expr(Expr::Number(1))),
+                arena.alloc(Node::Expr(Expr::Number(2))),
+                arena.alloc(Node::Expr(Expr::Number(3)))
+            ])))
         );
     }
 }

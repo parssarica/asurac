@@ -53,6 +53,9 @@ fn main() {
                 parser::parser::ParserError::UnclosedCurlyBracket => {
                     println!("Unclosed Curly Bracket found at line {}.", e.1.beginline)
                 }
+                parser::parser::ParserError::UnclosedSquareBracket => {
+                    println!("Unclosed Square Bracket found at line {}.", e.1.beginline)
+                }
             },
         });
         std::process::exit(1);
