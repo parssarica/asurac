@@ -614,7 +614,7 @@ fn parse_for<'a, 'src>(
         TokenType::Semicolon => (None, 3),
         TokenType::Keyword(x) if x == "const" || x == "mut" => {
             let expr = parse_variable(arena, &tokens[2..], false)?;
-            (Some(expr.0), expr.1)
+            (Some(expr.0), expr.1 - 1)
         }
         _ => {
             let expr = parse_expr(arena, &tokens[2..], 0)?;
@@ -746,6 +746,23 @@ fn parse_for<'a, 'src>(
         }
     };
 
+    match tokens
+        .get(tokprog_init + tokprog_cond + tokprog_update + tokprog_body)
+        .ok_or(vec![(
+            ParserError::NoToken,
+            tokens[tokprog_init + tokprog_cond + tokprog_update + tokprog_body - 1].place,
+        )])?
+        .toktype
+    {
+        TokenType::RightCurlyBracket => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog_init + tokprog_cond + tokprog_update + tokprog_body].place,
+            )])
+        }
+    }
+
     Ok((
         arena.alloc(Node::Stmt(Stmt::For {
             init: init,
@@ -753,7 +770,7 @@ fn parse_for<'a, 'src>(
             update: update,
             body: body,
         })),
-        tokprog_init + tokprog_cond + tokprog_update + tokprog_body,
+        tokprog_init + tokprog_cond + tokprog_update + tokprog_body + 1,
     ))
 }
 
