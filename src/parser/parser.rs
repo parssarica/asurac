@@ -1,5 +1,5 @@
 use crate::common::Either;
-use crate::lexer::lexer::{lexer, Token, TokenType};
+use crate::lexer::lexer::{Token, TokenType};
 use crate::CodePlace;
 use std::borrow::Cow;
 use typed_arena::Arena;
@@ -94,6 +94,10 @@ pub enum Expr<'a, 'src> {
         field: &'src str,
         dereferencing: bool,
     },
+    IncrementPrefix(&'a Node<'a, 'src>),
+    IncrementPostfix(&'a Node<'a, 'src>),
+    DecrementPrefix(&'a Node<'a, 'src>),
+    DecrementPostfix(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1118,7 +1122,7 @@ fn is_infix(s: &str) -> bool {
 }
 
 fn is_postfix(s: &str) -> bool {
-    s == "." || s == "(" || s == "[" || s == "->"
+    s == "." || s == "(" || s == "[" || s == "->" || s == "++" || s == "--"
 }
 
 fn expr_require_semicolon<'a, 'src>(s: &'a Node<'a, 'src>) -> bool {
@@ -1490,6 +1494,32 @@ fn parse_expr<'a, 'src>(
                 ty: ty,
             }))
         }
+        TokenType::Operator(s) if *s == "++" => {
+            let expr = parse_expr(
+                arena,
+                tokens
+                    .get(1..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                0,
+            )?;
+
+            i += expr.1 + 1;
+
+            arena.alloc(Node::Expr(Expr::IncrementPrefix(expr.0)))
+        }
+        TokenType::Operator(s) if *s == "--" => {
+            let expr = parse_expr(
+                arena,
+                tokens
+                    .get(1..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                0,
+            )?;
+
+            i += expr.1 + 1;
+
+            arena.alloc(Node::Expr(Expr::DecrementPrefix(expr.0)))
+        }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
     let mut tok_prog;
@@ -1553,6 +1583,14 @@ fn parse_expr<'a, 'src>(
                         dereferencing: dereferencing,
                     }))
                 }
+                TokenType::Operator(s) if s == "++" => {
+                    tok_prog = 1;
+                    arena.alloc(Node::Expr(Expr::IncrementPostfix(left)))
+                }
+                TokenType::Operator(s) if s == "--" => {
+                    tok_prog = 1;
+                    arena.alloc(Node::Expr(Expr::DecrementPostfix(left)))
+                }
                 _ => unreachable!(),
             }
         } else {
@@ -1582,6 +1620,7 @@ fn parse_expr<'a, 'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lexer::lexer::lexer;
 
     #[test]
     fn parse_expr_test1() {
@@ -2706,6 +2745,70 @@ mod tests {
                 field: "fielda",
                 dereferencing: true,
             }))
+        );
+    }
+
+    #[test]
+    fn parse_increment_postfix_test() {
+        let tokens = lexer("i++").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::IncrementPostfix(
+                arena.alloc(Node::Expr(Expr::Ident("i")))
+            )))
+        );
+    }
+
+    #[test]
+    fn parse_increment_prefix_test() {
+        let tokens = lexer("++i").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::IncrementPrefix(
+                arena.alloc(Node::Expr(Expr::Ident("i")))
+            )))
+        );
+    }
+
+    #[test]
+    fn parse_decrement_postfix_test() {
+        let tokens = lexer("i--").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::DecrementPostfix(
+                arena.alloc(Node::Expr(Expr::Ident("i")))
+            )))
+        );
+    }
+
+    #[test]
+    fn parse_decrement_prefix_test() {
+        let tokens = lexer("--i").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::DecrementPrefix(
+                arena.alloc(Node::Expr(Expr::Ident("i")))
+            )))
         );
     }
 }
