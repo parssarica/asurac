@@ -1085,7 +1085,7 @@ pub fn parse<'a, 'src>(
 }
 
 fn is_nud(s: &str) -> bool {
-    s == "-" || s == "("
+    s == "-" || s == "!" || s == "~"
 }
 
 fn is_right_associative(s: &str) -> bool {
