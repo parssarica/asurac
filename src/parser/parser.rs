@@ -99,6 +99,7 @@ pub enum Expr<'a, 'src> {
     DecrementPrefix(&'a Node<'a, 'src>),
     DecrementPostfix(&'a Node<'a, 'src>),
     Array(Vec<&'a Node<'a, 'src>>),
+    Move(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1542,6 +1543,19 @@ fn parse_expr<'a, 'src>(
                 ty: ty,
             }))
         }
+        TokenType::Keyword(s) if *s == "move" => {
+            let (expr, exprprog) = parse_expr(
+                arena,
+                tokens
+                    .get(1..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                0,
+            )?;
+
+            i += exprprog;
+
+            arena.alloc(Node::Expr(Expr::Move(expr)))
+        }
         TokenType::Operator(s) if *s == "++" => {
             let expr = parse_expr(
                 arena,
@@ -2896,6 +2910,27 @@ mod tests {
                 arena.alloc(Node::Expr(Expr::Number(2))),
                 arena.alloc(Node::Expr(Expr::Number(3)))
             ])))
+        );
+    }
+
+    #[test]
+    fn parse_move_test() {
+        let tokens = lexer("const x: Container* = move contobj;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Const {
+                name: "x",
+                vartype: Type::Pointer(Box::new(Type::Normal("Container"))),
+                value: Some(arena.alloc(Node::Expr(Expr::Move(
+                    arena.alloc(Node::Expr(Expr::Ident("contobj")))
+                )))),
+                ispublic: false,
+            }))]
         );
     }
 }
