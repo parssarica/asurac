@@ -120,6 +120,10 @@ pub enum Type<'a, 'src> {
         slicetype: Box<Type<'a, 'src>>,
     },
     Pointer(Box<Type<'a, 'src>>),
+    Module {
+        modtype: Box<Type<'a, 'src>>,
+        modfield: &'src str,
+    },
     Unit,
 }
 
@@ -303,11 +307,34 @@ fn parse_type<'a, 'src>(
         let tokprog_init = tokprog;
 
         while let Some(tok) = tokens.get(tokprog) {
-            if tok.toktype != TokenType::Operator("*") {
-                tokprog -= 1;
-                break;
+            match tok.toktype {
+                TokenType::Operator(s) if s == "*" => {
+                    parsedcur = Type::Pointer(Box::new(parsedcur))
+                }
+                TokenType::Dot => {
+                    parsedcur = Type::Module {
+                        modtype: Box::new(parsedcur),
+                        modfield: match tokens
+                            .get(tokprog + 1)
+                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+                            .toktype
+                        {
+                            TokenType::Ident(s) => s,
+                            _ => {
+                                return Err(vec![(
+                                    ParserError::UnexpectedToken,
+                                    tokens[tokprog + 1].place,
+                                )])
+                            }
+                        },
+                    };
+                    tokprog += 1;
+                }
+                _ => {
+                    tokprog -= 1;
+                    break;
+                }
             }
-            parsedcur = Type::Pointer(Box::new(parsedcur));
             tokprog += 1;
         }
 
@@ -2644,6 +2671,43 @@ mod tests {
                     ])),
                 ],
             }))))
+        );
+    }
+
+    #[test]
+    fn parse_type_test10() {
+        let tokens = lexer("util.Point*").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Pointer(Box::new(Type::Module {
+                modtype: Box::new(Type::Normal("util")),
+                modfield: "Point",
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_type_test11() {
+        let tokens = lexer("util.structs.Point*").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Pointer(Box::new(Type::Module {
+                modtype: Box::new(Type::Module {
+                    modtype: Box::new(Type::Normal("util")),
+                    modfield: "structs",
+                }),
+                modfield: "Point",
+            }))
         );
     }
 
