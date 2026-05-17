@@ -55,6 +55,7 @@ pub enum Stmt<'a, 'src> {
     },
     Return(&'a Node<'a, 'src>),
     Defer(&'a Node<'a, 'src>),
+    Free(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1024,6 +1025,30 @@ fn parse_defer<'a, 'src>(
     Ok((arena.alloc(Node::Stmt(Stmt::Defer(expr))), exprtokprog + 1))
 }
 
+fn parse_free<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let (expr, mut exprtokprog) = parse_expr(
+        arena,
+        tokens
+            .get(1..)
+            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+        0,
+    )?;
+    match tokens[exprtokprog + 1].toktype {
+        TokenType::Semicolon => exprtokprog += 1,
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[exprtokprog + 1].place,
+            )])
+        }
+    }
+
+    Ok((arena.alloc(Node::Stmt(Stmt::Free(expr))), exprtokprog + 1))
+}
+
 fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -1071,6 +1096,7 @@ fn parse_stmt<'a, 'src>(
             }
             TokenType::Keyword(s) if s == "return" => parse_return(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "defer" => parse_defer(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "free" => parse_free(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -3010,6 +3036,22 @@ mod tests {
                     )))))
                 ])
             )))))]
+        );
+    }
+
+    #[test]
+    fn parse_free_test() {
+        let tokens = lexer("free x;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Free(
+                arena.alloc(Node::Expr(Expr::Ident("x")))
+            )))],
         );
     }
 }
