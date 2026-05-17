@@ -88,7 +88,7 @@ pub enum Expr<'a, 'src> {
         ty: Either<Type<'a, 'src>, &'a Node<'a, 'src>>,
     },
     StructObj {
-        name: &'src str,
+        ty: Type<'a, 'src>,
         fields: Vec<(&'src str, &'a Node<'a, 'src>)>,
     },
     Member {
@@ -1437,21 +1437,21 @@ fn parse_struct_obj<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let name = match tokens[0].toktype {
-        TokenType::Ident(s) => s,
+    let (ty, tytokprog) = match tokens[0].toktype {
+        TokenType::Ident(_) => parse_type(arena, tokens)?,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
 
     match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
+        .get(tytokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tytokprog - 1].place)])?
         .toktype
     {
         TokenType::LeftCurlyBracket => (),
-        _ => return Err(vec![(ParserError::NoToken, tokens[1].place)]),
+        _ => return Err(vec![(ParserError::NoToken, tokens[tytokprog].place)]),
     }
 
-    let mut tokprog = 2;
+    let mut tokprog = tytokprog + 1;
     let mut endedcorrectly = false;
     let mut fields = Vec::new();
     while let Some(tok) = tokens.get(tokprog) {
@@ -1515,7 +1515,7 @@ fn parse_struct_obj<'a, 'src>(
 
     Ok((
         arena.alloc(Node::Expr(Expr::StructObj {
-            name: name,
+            ty: ty,
             fields: fields,
         })),
         tokprog + 1,
@@ -2811,7 +2811,7 @@ mod tests {
                 value: Some(arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
                     ty: Either::Right(arena.alloc(Node::Expr(Expr::StructObj {
-                        name: "Container",
+                        ty: Type::Normal("Container"),
                         fields: vec![("a", arena.alloc(Node::Expr(Expr::Ident("b"))))],
                     }))),
                 }))),
@@ -2831,7 +2831,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::StructObj {
-                name: "Container",
+                ty: Type::Normal("Container"),
                 fields: vec![
                     ("id", arena.alloc(Node::Expr(Expr::Ident("id")))),
                     (
@@ -2860,7 +2860,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::StructObj {
-                name: "Container",
+                ty: Type::Normal("Container"),
                 fields: vec![],
             }))
         );
