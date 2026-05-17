@@ -54,6 +54,7 @@ pub enum Stmt<'a, 'src> {
         ispublic: bool,
     },
     Return(&'a Node<'a, 'src>),
+    Defer(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -997,6 +998,32 @@ fn parse_return<'a, 'src>(
     Ok((arena.alloc(Node::Stmt(Stmt::Return(expr.0))), expr.1 + 2))
 }
 
+fn parse_defer<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let (expr, mut exprtokprog) = parse_expr(
+        arena,
+        tokens
+            .get(1..)
+            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+        0,
+    )?;
+    match tokens[1].toktype {
+        TokenType::LeftCurlyBracket => (),
+        _ => match tokens[exprtokprog + 1].toktype {
+            TokenType::Semicolon => exprtokprog += 1,
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[exprtokprog + 1].place,
+                )])
+            }
+        },
+    }
+    Ok((arena.alloc(Node::Stmt(Stmt::Defer(expr))), exprtokprog + 1))
+}
+
 fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -1043,6 +1070,7 @@ fn parse_stmt<'a, 'src>(
                 stmt
             }
             TokenType::Keyword(s) if s == "return" => parse_return(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "defer" => parse_defer(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -2931,6 +2959,57 @@ mod tests {
                 )))),
                 ispublic: false,
             }))]
+        );
+    }
+
+    #[test]
+    fn parse_defer_test1() {
+        let tokens = lexer("defer x = 1;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Defer(arena.alloc(Node::Expr(
+                Expr::Binary {
+                    op: Cow::Borrowed("="),
+                    left: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                    right: arena.alloc(Node::Expr(Expr::Number(1))),
+                }
+            )))))]
+        );
+    }
+
+    #[test]
+    fn parse_defer_test2() {
+        let tokens = lexer("defer {x = 1; y = 2;}").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Defer(arena.alloc(Node::Expr(
+                Expr::Block(vec![
+                    arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                        Expr::Binary {
+                            op: Cow::Borrowed("="),
+                            left: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                            right: arena.alloc(Node::Expr(Expr::Number(1))),
+                        }
+                    ))))),
+                    arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                        Expr::Binary {
+                            op: Cow::Borrowed("="),
+                            left: arena.alloc(Node::Expr(Expr::Ident("y"))),
+                            right: arena.alloc(Node::Expr(Expr::Number(2))),
+                        }
+                    )))))
+                ])
+            )))))]
         );
     }
 }
