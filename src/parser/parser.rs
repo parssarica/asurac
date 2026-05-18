@@ -102,6 +102,10 @@ pub enum Expr<'a, 'src> {
     DecrementPostfix(&'a Node<'a, 'src>),
     Array(Vec<&'a Node<'a, 'src>>),
     Move(&'a Node<'a, 'src>),
+    Index {
+        obj: &'a Node<'a, 'src>,
+        index: &'a Node<'a, 'src>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -1734,6 +1738,28 @@ fn parse_expr<'a, 'src>(
                     tok_prog = 0;
                     arena.alloc(Node::Expr(Expr::DecrementPostfix(left)))
                 }
+                TokenType::LeftSquareBracket => {
+                    let expr;
+                    (expr, tok_prog) = parse_expr(arena, &tokens[i..], 0)?;
+                    match tokens
+                        .get(tok_prog + i)
+                        .ok_or(vec![(ParserError::NoToken, tokens[tok_prog + i - 1].place)])?
+                        .toktype
+                    {
+                        TokenType::RightSquareBracket => (),
+                        _ => {
+                            return Err(vec![(
+                                ParserError::UnclosedSquareBracket,
+                                tokens[tok_prog + i].place,
+                            )])
+                        }
+                    }
+                    tok_prog += 1;
+                    arena.alloc(Node::Expr(Expr::Index {
+                        obj: left,
+                        index: expr,
+                    }))
+                }
                 _ => unreachable!(),
             }
         } else {
@@ -3116,6 +3142,32 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::Free(
                 arena.alloc(Node::Expr(Expr::Ident("x")))
             )))],
+        );
+    }
+
+    #[test]
+    fn parse_index_test() {
+        let tokens = lexer("const x: i32 = a[1 + 2];").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Const {
+                name: "x",
+                vartype: Type::Normal("i32"),
+                value: Some(arena.alloc(Node::Expr(Expr::Index {
+                    obj: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                    index: arena.alloc(Node::Expr(Expr::Binary {
+                        op: Cow::Borrowed("+"),
+                        left: arena.alloc(Node::Expr(Expr::Number(1))),
+                        right: arena.alloc(Node::Expr(Expr::Number(2))),
+                    }))
+                }))),
+                ispublic: false
+            }))],
         );
     }
 }
