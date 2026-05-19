@@ -1651,7 +1651,7 @@ fn parse_expr<'a, 'src>(
                 0,
             )?;
 
-            i += expr.1 + 1;
+            i += expr.1;
 
             arena.alloc(Node::Expr(Expr::IncrementPrefix(expr.0)))
         }
@@ -1664,7 +1664,7 @@ fn parse_expr<'a, 'src>(
                 0,
             )?;
 
-            i += expr.1 + 1;
+            i += expr.1;
 
             arena.alloc(Node::Expr(Expr::DecrementPrefix(expr.0)))
         }
@@ -1677,7 +1677,7 @@ fn parse_expr<'a, 'src>(
                 0,
             )?;
 
-            i += expr.1 + 1;
+            i += expr.1;
 
             arena.alloc(Node::Expr(Expr::Dereference(expr.0)))
         }
