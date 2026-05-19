@@ -129,6 +129,7 @@ pub enum Type<'a, 'src> {
         modtype: Box<Type<'a, 'src>>,
         modfield: &'src str,
     },
+    Optional(Box<Type<'a, 'src>>),
     Unit,
 }
 
@@ -315,6 +316,9 @@ fn parse_type<'a, 'src>(
             match tok.toktype {
                 TokenType::Operator(s) if s == "*" => {
                     parsedcur = Type::Pointer(Box::new(parsedcur))
+                }
+                TokenType::Operator(s) if s == "?" => {
+                    parsedcur = Type::Optional(Box::new(parsedcur))
                 }
                 TokenType::Dot => {
                     parsedcur = Type::Module {
@@ -2748,6 +2752,20 @@ mod tests {
                 }),
                 modfield: "Point",
             }))
+        );
+    }
+
+    #[test]
+    fn parse_type_test12() {
+        let tokens = lexer("i32?").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Optional(Box::new(Type::Normal("i32")))
         );
     }
 
