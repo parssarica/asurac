@@ -106,6 +106,7 @@ pub enum Expr<'a, 'src> {
         obj: &'a Node<'a, 'src>,
         index: &'a Node<'a, 'src>,
     },
+    Dereference(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1667,6 +1668,19 @@ fn parse_expr<'a, 'src>(
 
             arena.alloc(Node::Expr(Expr::DecrementPrefix(expr.0)))
         }
+        TokenType::Operator(s) if *s == "*" => {
+            let expr = parse_expr(
+                arena,
+                tokens
+                    .get(1..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                0,
+            )?;
+
+            i += expr.1 + 1;
+
+            arena.alloc(Node::Expr(Expr::Dereference(expr.0)))
+        }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
     let mut tok_prog;
@@ -3168,6 +3182,38 @@ mod tests {
                 }))),
                 ispublic: false
             }))],
+        );
+    }
+
+    #[test]
+    fn parse_dereference_test1() {
+        let tokens = lexer("*pointer").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Dereference(
+                arena.alloc(Node::Expr(Expr::Ident("pointer")))
+            ))),
+        );
+    }
+
+    #[test]
+    fn parse_dereference_test2() {
+        let tokens = lexer("**doublepointer").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Dereference(arena.alloc(Node::Expr(
+                Expr::Dereference(arena.alloc(Node::Expr(Expr::Ident("doublepointer"))))
+            ))))),
         );
     }
 }
