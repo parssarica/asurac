@@ -107,6 +107,14 @@ pub enum Expr<'a, 'src> {
         index: &'a Node<'a, 'src>,
     },
     Dereference(&'a Node<'a, 'src>),
+    Attempt {
+        value: &'a Node<'a, 'src>,
+        valuename: Option<&'src str>,
+        valueexpr: &'a Node<'a, 'src>,
+        isnull: bool,
+        failname: Option<&'src str>,
+        nullfailexpr: &'a Node<'a, 'src>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -140,6 +148,9 @@ pub enum ParserError {
     UnclosedParenthesis,
     UnclosedCurlyBracket,
     UnclosedSquareBracket,
+    UnexpectedField,
+    FieldUsedAgain,
+    MissingField,
 }
 
 fn operator_precedence(op: &str) -> u8 {
@@ -1531,6 +1542,200 @@ fn parse_struct_obj<'a, 'src>(
     ))
 }
 
+fn parse_attempt<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    match tokens
+        .get(1)
+        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
+        .toktype
+    {
+        TokenType::LeftParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+    }
+
+    let mut tokprog = 2;
+    let (name, nameprog) = parse_expr(
+        arena,
+        tokens
+            .get(2..)
+            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
+        0,
+    )?;
+    tokprog += nameprog;
+
+    match tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+    {
+        TokenType::RightParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+    }
+
+    match tokens
+        .get(tokprog + 1)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+        .toktype
+    {
+        TokenType::LeftCurlyBracket => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 1].place,
+            )])
+        }
+    }
+
+    let mut valuename: Option<&'src str> = None;
+    let mut valueexpr: Option<&'a Node<'a, 'src>> = None;
+    let mut isnull: Option<bool> = None;
+    let mut failname: Option<&'src str> = None;
+    let mut nullfailexpr: Option<&'a Node<'a, 'src>> = None;
+
+    tokprog += 2;
+
+    while tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+        != TokenType::RightCurlyBracket
+    {
+        match tokens[tokprog].toktype {
+            TokenType::Ident(s) => {
+                match s {
+                    "value" | "fail" => {
+                        match tokens
+                            .get(tokprog + 1)
+                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+                            .toktype
+                        {
+                            TokenType::LeftParenthesis => (),
+                            _ => {
+                                return Err(vec![(
+                                    ParserError::UnexpectedToken,
+                                    tokens[tokprog + 1].place,
+                                )])
+                            }
+                        }
+
+                        match tokens
+                            .get(tokprog + 2)
+                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
+                            .toktype
+                        {
+                            TokenType::Ident(n) => {
+                                if s == "value" {
+                                    if valuename.is_some() {
+                                        return Err(vec![(
+                                            ParserError::FieldUsedAgain,
+                                            tokens[tokprog].place,
+                                        )]);
+                                    }
+                                    valuename = Some(n);
+                                } else {
+                                    if isnull.is_some() {
+                                        return Err(vec![(
+                                            ParserError::FieldUsedAgain,
+                                            tokens[tokprog].place,
+                                        )]);
+                                    }
+                                    isnull = Some(false);
+                                    if failname.is_some() {
+                                        return Err(vec![(
+                                            ParserError::FieldUsedAgain,
+                                            tokens[tokprog].place,
+                                        )]);
+                                    }
+                                    failname = Some(n);
+                                }
+                            }
+                            TokenType::Underscore => (),
+                            _ => {
+                                return Err(vec![(
+                                    ParserError::UnexpectedToken,
+                                    tokens[tokprog + 2].place,
+                                )])
+                            }
+                        }
+
+                        match tokens
+                            .get(tokprog + 3)
+                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?
+                            .toktype
+                        {
+                            TokenType::RightParenthesis => (),
+                            _ => {
+                                return Err(vec![(
+                                    ParserError::UnexpectedToken,
+                                    tokens[tokprog + 3].place,
+                                )])
+                            }
+                        }
+                        tokprog += 3;
+                    }
+                    "null" => {
+                        if isnull.is_some() {
+                            return Err(vec![(ParserError::FieldUsedAgain, tokens[tokprog].place)]);
+                        }
+                        isnull = Some(true);
+                    }
+                    _ => return Err(vec![(ParserError::UnexpectedField, tokens[tokprog].place)]),
+                }
+                match tokens
+                    .get(tokprog + 1)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+                    .toktype
+                {
+                    TokenType::FatArrow => (),
+                    _ => {
+                        return Err(vec![(
+                            ParserError::UnexpectedToken,
+                            tokens[tokprog + 1].place,
+                        )])
+                    }
+                }
+                let (expr, exprprog) = parse_expr(
+                    arena,
+                    tokens
+                        .get(tokprog + 2..)
+                        .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
+                    0,
+                )?;
+                tokprog += exprprog + 2;
+                match s {
+                    "value" => valueexpr = Some(expr),
+                    "fail" | "null" => nullfailexpr = Some(expr),
+                    _ => unreachable!(),
+                }
+            }
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        }
+        match tokens
+            .get(tokprog)
+            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+            .toktype
+        {
+            TokenType::Comma => tokprog += 1,
+            TokenType::RightCurlyBracket => (),
+            _ => return Err(vec![(ParserError::NoToken, tokens[tokprog].place)]),
+        }
+    }
+
+    Ok((
+        arena.alloc(Node::Expr(Expr::Attempt {
+            value: name,
+            valuename: valuename,
+            valueexpr: valueexpr.ok_or(vec![(ParserError::MissingField, tokens[0].place)])?,
+            isnull: isnull.ok_or(vec![(ParserError::MissingField, tokens[0].place)])?,
+            failname: failname,
+            nullfailexpr: nullfailexpr.unwrap(),
+        })),
+        tokprog,
+    ))
+}
+
 fn parse_expr<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -1645,6 +1850,12 @@ fn parse_expr<'a, 'src>(
             i += exprprog;
 
             arena.alloc(Node::Expr(Expr::Move(expr)))
+        }
+        TokenType::Keyword(s) if *s == "attempt" => {
+            let (expr, exprprog) = parse_attempt(arena, &tokens)?;
+            i += exprprog;
+
+            expr
         }
         TokenType::Operator(s) if *s == "++" => {
             let expr = parse_expr(
@@ -3232,6 +3443,92 @@ mod tests {
             arena.alloc(Node::Expr(Expr::Dereference(arena.alloc(Node::Expr(
                 Expr::Dereference(arena.alloc(Node::Expr(Expr::Ident("doublepointer"))))
             ))))),
+        );
+    }
+
+    #[test]
+    fn parse_attempt_test1() {
+        let tokens = lexer(
+            "attempt (maybeval) {
+    value(val) => {},
+    null => {},
+}",
+        )
+        .unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Attempt {
+                value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
+                valuename: Some("val"),
+                valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                isnull: true,
+                failname: None,
+                nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+            })),
+        );
+    }
+
+    #[test]
+    fn parse_attempt_test2() {
+        let tokens = lexer(
+            "attempt (maybeval) {
+    value(val) => {},
+    fail(e) => {},
+}",
+        )
+        .unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Attempt {
+                value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
+                valuename: Some("val"),
+                valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                isnull: false,
+                failname: Some("e"),
+                nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+            })),
+        );
+    }
+
+    #[test]
+    fn parse_attempt_test3() {
+        let tokens = lexer(
+            "const x: i32 = attempt (maybeval) {
+    value(val) => {},
+    null => {},
+};",
+        )
+        .unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Const {
+                name: "x",
+                vartype: Type::Normal("i32"),
+                value: Some(arena.alloc(Node::Expr(Expr::Attempt {
+                    value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
+                    valuename: Some("val"),
+                    valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    isnull: true,
+                    failname: None,
+                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                }))),
+                ispublic: false
+            }))],
         );
     }
 }

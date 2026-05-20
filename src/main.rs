@@ -56,6 +56,15 @@ fn main() {
                 parser::parser::ParserError::UnclosedSquareBracket => {
                     println!("Unclosed Square Bracket found at line {}.", e.1.beginline)
                 }
+                parser::parser::ParserError::UnexpectedField => {
+                    println!("Unexpected Field found at line {}.", e.1.beginline)
+                }
+                parser::parser::ParserError::FieldUsedAgain => {
+                    println!("Field Used Again found at line {}.", e.1.beginline)
+                }
+                parser::parser::ParserError::MissingField => {
+                    println!("Missing Field found at line {}.", e.1.beginline)
+                }
             },
         });
         std::process::exit(1);

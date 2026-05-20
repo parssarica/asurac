@@ -69,7 +69,7 @@ fn main() -> i32 {
     
     // Attempt Expression: Universal unwrap for Optionals/Results
     const state_opt: util.State? = util.get_initial_state(true);
-    const current_state: util.State = attempt state_opt {
+    const current_state: util.State = attempt (state_opt) {
         value(s) => s,
         null     => {
             println("No state found.");
@@ -89,7 +89,7 @@ fn main() -> i32 {
     };
 
     // If expressions now strictly require curly braces around branches
-    const is_valid: bool = if (id_val > 100) { true } else { false };
+    const is_valid: bool = if (id_val > 100) { yield true; } else { yield false; };
 
     // --- 5. OPERATORS & SYSCALLS ---
     
