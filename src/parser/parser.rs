@@ -117,6 +117,7 @@ pub enum Expr<'a, 'src> {
     },
     Default(&'a Node<'a, 'src>),
     Return(&'a Node<'a, 'src>),
+    Panic(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1890,6 +1891,18 @@ fn parse_expr<'a, 'src>(
 
             arena.alloc(Node::Expr(Expr::Default(expr)))
         }
+        TokenType::Keyword(s) if *s == "panic" => {
+            let (expr, exprprog) = parse_expr(
+                arena,
+                tokens
+                    .get(1..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                0,
+            )?;
+            i += exprprog;
+
+            arena.alloc(Node::Expr(Expr::Panic(expr)))
+        }
         TokenType::Operator(s) if *s == "++" => {
             let expr = parse_expr(
                 arena,
@@ -3620,6 +3633,46 @@ mod tests {
                 left: arena.alloc(Node::Expr(Expr::Ident("maybe_val"))),
                 right: arena.alloc(Node::Expr(Expr::Default(
                     arena.alloc(Node::Expr(Expr::Ident("explosionEffectGoesHere")))
+                ))),
+            })),
+        );
+    }
+
+    #[test]
+    fn parse_panic_test() {
+        let tokens = lexer("panic \"good panics\";").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Panic(
+                        arena.alloc(Node::Expr(Expr::StrLiteral(Cow::Borrowed(b"good panics"))))
+                    )
+                )))))
+            ],
+        );
+    }
+
+    #[test]
+    fn parse_or_panic_test() {
+        let tokens = lexer("maybe_val or panic \"good panics\"").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: Cow::Borrowed("or"),
+                left: arena.alloc(Node::Expr(Expr::Ident("maybe_val"))),
+                right: arena.alloc(Node::Expr(Expr::Panic(
+                    arena.alloc(Node::Expr(Expr::StrLiteral(Cow::Borrowed(b"good panics"))))
                 ))),
             })),
         );
