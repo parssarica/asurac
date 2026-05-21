@@ -116,6 +116,7 @@ pub enum Expr<'a, 'src> {
         failname: Option<&'src str>,
         nullfailexpr: &'a Node<'a, 'src>,
     },
+    Default(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1885,6 +1886,18 @@ fn parse_expr<'a, 'src>(
 
             expr
         }
+        TokenType::Keyword(s) if *s == "default" => {
+            let (expr, exprprog) = parse_expr(
+                arena,
+                tokens
+                    .get(1..)
+                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                0,
+            )?;
+            i += exprprog;
+
+            arena.alloc(Node::Expr(Expr::Default(expr)))
+        }
         TokenType::Operator(s) if *s == "++" => {
             let expr = parse_expr(
                 arena,
@@ -3590,6 +3603,26 @@ mod tests {
                 op: Cow::Borrowed("or"),
                 left: arena.alloc(Node::Expr(Expr::Ident("maybe_val"))),
                 right: arena.alloc(Node::Expr(Expr::Ident("explosionEffectGoesHere"))),
+            })),
+        );
+    }
+
+    #[test]
+    fn parse_or_default_test() {
+        let tokens = lexer("maybe_val or default explosionEffectGoesHere").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: Cow::Borrowed("or"),
+                left: arena.alloc(Node::Expr(Expr::Ident("maybe_val"))),
+                right: arena.alloc(Node::Expr(Expr::Default(
+                    arena.alloc(Node::Expr(Expr::Ident("explosionEffectGoesHere")))
+                ))),
             })),
         );
     }
