@@ -53,7 +53,6 @@ pub enum Stmt<'a, 'src> {
         fields: Vec<(&'src str, Type<'a, 'src>, bool)>,
         ispublic: bool,
     },
-    Return(&'a Node<'a, 'src>),
     Defer(&'a Node<'a, 'src>),
     Free(&'a Node<'a, 'src>),
     Yield(&'a Node<'a, 'src>),
@@ -117,6 +116,7 @@ pub enum Expr<'a, 'src> {
         nullfailexpr: &'a Node<'a, 'src>,
     },
     Default(&'a Node<'a, 'src>),
+    Return(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1033,20 +1033,7 @@ fn parse_return<'a, 'src>(
             .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
         0,
     )?;
-    match tokens
-        .get(expr.1 + 1)
-        .ok_or(vec![(ParserError::NoToken, tokens[expr.1].place)])?
-        .toktype
-    {
-        TokenType::Semicolon => (),
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[expr.1 + 1].place,
-            )])
-        }
-    }
-    Ok((arena.alloc(Node::Stmt(Stmt::Return(expr.0))), expr.1 + 2))
+    Ok((arena.alloc(Node::Expr(Expr::Return(expr.0))), expr.1))
 }
 
 fn parse_defer<'a, 'src>(
@@ -1168,7 +1155,6 @@ fn parse_stmt<'a, 'src>(
                 ispublic = false;
                 stmt
             }
-            TokenType::Keyword(s) if s == "return" => parse_return(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "defer" => parse_defer(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "free" => parse_free(arena, &tokens[i..])?,
             TokenType::Keyword(s) if s == "yield" => parse_yield(arena, &tokens[i..])?,
@@ -1840,6 +1826,12 @@ fn parse_expr<'a, 'src>(
         }
         TokenType::Keyword(s) if *s == "if" => {
             let (l, tok_prog) = parse_if_expr(arena, &tokens)?;
+            i += tok_prog;
+
+            l
+        }
+        TokenType::Keyword(s) if *s == "return" => {
+            let (l, tok_prog) = parse_return(arena, &tokens)?;
             i += tok_prog;
 
             l
@@ -2738,10 +2730,14 @@ mod tests {
                         right: arena.alloc(Node::Expr(Expr::Ident("b"))),
                     })),
                     then: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
-                        Stmt::Return(arena.alloc(Node::Expr(Expr::Ident("a"))))
+                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
+                            arena.alloc(Node::Expr(Expr::Ident("a")))
+                        ))))
                     ))]))),
                     elsebranch: Some(arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(
-                        Node::Stmt(Stmt::Return(arena.alloc(Node::Expr(Expr::Ident("b")))))
+                        Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
+                            arena.alloc(Node::Expr(Expr::Ident("b")))
+                        )))))
                     )])))),
                 }))),
                 ispublic: false,
@@ -3031,9 +3027,11 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::Return(
-                arena.alloc(Node::Expr(Expr::Number(314)))
-            )))]
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Return(arena.alloc(Node::Expr(Expr::Number(314))))
+                )))))
+            ]
         );
     }
 
