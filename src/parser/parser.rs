@@ -158,19 +158,20 @@ fn operator_precedence(op: &str) -> u8 {
     match op {
         "?" | ".." | "!" | "~" | "(" | ")" => 0,
         "=" | "+=" | "-=" | "*=" | "/=" | "&=" | "|=" | "<<=" | ">>=" | "%=" | "~=" | "^=" => 1,
-        "||" => 2,
-        "&&" => 3,
-        "|" => 4,
-        "^" => 5,
-        "&" => 6,
-        "==" | "!=" => 7,
-        "<" | ">" | "<=" | ">=" => 8,
-        "<<" | ">>" => 9,
-        "+" | "-" => 10,
-        "*" | "/" => 11,
-        "**" => 12,
-        "PREFIX" => 13,
-        "POSTFIX" => 14,
+        "or" => 2,
+        "||" => 3,
+        "&&" => 4,
+        "|" => 5,
+        "^" => 6,
+        "&" => 7,
+        "==" | "!=" => 8,
+        "<" | ">" | "<=" | ">=" => 9,
+        "<<" | ">>" => 10,
+        "+" | "-" => 11,
+        "*" | "/" => 12,
+        "**" => 13,
+        "PREFIX" => 14,
+        "POSTFIX" => 15,
         _ => unreachable!(),
     }
 }
@@ -1266,6 +1267,7 @@ fn is_infix(s: &str) -> bool {
         || s == "%="
         || s == "~="
         || s == "^="
+        || s == "or"
 }
 
 fn is_postfix(s: &str) -> bool {
@@ -3571,6 +3573,24 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::Yield(
                 arena.alloc(Node::Expr(Expr::Number(314)))
             )))],
+        );
+    }
+
+    #[test]
+    fn parse_or_test() {
+        let tokens = lexer("maybe_val or explosionEffectGoesHere").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: Cow::Borrowed("or"),
+                left: arena.alloc(Node::Expr(Expr::Ident("maybe_val"))),
+                right: arena.alloc(Node::Expr(Expr::Ident("explosionEffectGoesHere"))),
+            })),
         );
     }
 }
