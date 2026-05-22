@@ -118,6 +118,10 @@ pub enum Expr<'a, 'src> {
     Default(&'a Node<'a, 'src>),
     Return(&'a Node<'a, 'src>),
     Panic(&'a Node<'a, 'src>),
+    Match {
+        value: &'a Node<'a, 'src>,
+        matches: Vec<(MatchType<'a, 'src>, &'a Node<'a, 'src>)>,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,6 +158,18 @@ pub enum ParserError {
     UnexpectedField,
     FieldUsedAgain,
     MissingField,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum MatchType<'a, 'src> {
+    SingleMatch(&'a Node<'a, 'src>),
+    MultipleMatch(Vec<&'a Node<'a, 'src>>),
+    RangeMatch {
+        begin: Option<&'a Node<'a, 'src>>,
+        end: Option<&'a Node<'a, 'src>>,
+        inclusive: bool,
+    },
+    AnyMatch,
 }
 
 fn operator_precedence(op: &str) -> u8 {
@@ -1752,6 +1768,153 @@ fn parse_attempt<'a, 'src>(
     ))
 }
 
+fn parse_match<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    match tokens
+        .get(1)
+        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
+        .toktype
+    {
+        TokenType::LeftParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+    }
+
+    let (value, mut tokprog) = parse_expr(
+        arena,
+        tokens
+            .get(2..)
+            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
+        0,
+    )?;
+    let mut matches: Vec<(MatchType, &'a Node<'a, 'src>)> = Vec::new();
+    tokprog += 2;
+
+    match tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+    {
+        TokenType::RightParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+    }
+
+    match tokens
+        .get(tokprog + 1)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+        .toktype
+    {
+        TokenType::LeftCurlyBracket => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 1].place,
+            )])
+        }
+    }
+
+    tokprog += 2;
+
+    while tokens
+        .get(tokprog)
+        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+        .toktype
+        != TokenType::RightCurlyBracket
+    {
+        let (begin, begintokprog) = if tokens[tokprog].toktype == TokenType::Underscore {
+            (None, 0)
+        } else {
+            let (expr, exprprog) = parse_expr(arena, &tokens[tokprog..], 0)?;
+            (Some(expr), exprprog)
+        };
+        tokprog += begintokprog;
+        let matchtype = match tokens
+            .get(tokprog)
+            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+            .toktype
+        {
+            TokenType::Dot
+                if tokens
+                    .get(tokprog + 1)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
+                    .toktype
+                    == TokenType::Dot =>
+            {
+                let isinclusive = match tokens
+                    .get(tokprog + 2)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
+                    .toktype
+                {
+                    TokenType::Operator(s) if s == "=" => {
+                        tokprog += 3;
+                        true
+                    }
+                    _ => {
+                        tokprog += 2;
+                        false
+                    }
+                };
+                let (end, endprog) = parse_expr(
+                    arena,
+                    tokens
+                        .get(tokprog..)
+                        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?,
+                    0,
+                )?;
+                tokprog += endprog;
+                match tokens
+                    .get(tokprog)
+                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+                    .toktype
+                {
+                    TokenType::FatArrow => (),
+                    _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+                }
+
+                MatchType::RangeMatch {
+                    begin: Some(begin.unwrap()),
+                    end: Some(end),
+                    inclusive: isinclusive,
+                }
+            }
+            TokenType::Underscore => {
+                tokprog += 1;
+                MatchType::AnyMatch
+            }
+            TokenType::FatArrow => MatchType::SingleMatch(begin.unwrap()),
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        };
+        let (expr, exprprog) = parse_expr(
+            arena,
+            tokens
+                .get(tokprog + 1..)
+                .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?,
+            0,
+        )?;
+        tokprog += exprprog + 1;
+        match tokens
+            .get(tokprog)
+            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
+            .toktype
+        {
+            TokenType::Comma => tokprog += 1,
+            TokenType::RightCurlyBracket => (),
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        }
+        matches.push((matchtype, expr));
+    }
+    tokprog += 1;
+
+    Ok((
+        arena.alloc(Node::Expr(Expr::Match {
+            value: value,
+            matches: matches,
+        })),
+        tokprog,
+    ))
+}
+
 fn parse_expr<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -1902,6 +2065,12 @@ fn parse_expr<'a, 'src>(
             i += exprprog;
 
             arena.alloc(Node::Expr(Expr::Panic(expr)))
+        }
+        TokenType::Keyword(s) if *s == "match" => {
+            let (expr, exprprog) = parse_match(arena, &tokens)?;
+            i += exprprog;
+
+            expr
         }
         TokenType::Operator(s) if *s == "++" => {
             let expr = parse_expr(
@@ -3675,6 +3844,36 @@ mod tests {
                     arena.alloc(Node::Expr(Expr::StrLiteral(Cow::Borrowed(b"good panics"))))
                 ))),
             })),
+        );
+    }
+
+    #[test]
+    fn parse_match_test1() {
+        let tokens = lexer("match (x) { 1 => val, 2 => val2, _ => val3 }").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Match {
+                value: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                matches: vec![
+                    (
+                        MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(1)))),
+                        arena.alloc(Node::Expr(Expr::Ident("val")))
+                    ),
+                    (
+                        MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(2)))),
+                        arena.alloc(Node::Expr(Expr::Ident("val2")))
+                    ),
+                    (
+                        MatchType::AnyMatch,
+                        arena.alloc(Node::Expr(Expr::Ident("val3")))
+                    ),
+                ],
+            }))
         );
     }
 }

@@ -78,8 +78,8 @@ fn main() -> i32 {
     };
 
     // Value or Panic / Default
-    const forced: string = owner->data.get(0) value or panic "Critical OOB";
-    const fallback: string = owner->data.get(99) value or default "None";
+    const forced: string = owner->data.get(0) or panic "Critical OOB";
+    const fallback: string = owner->data.get(99) or default "None";
 
     // Match and If Expressions (Curly braces mandatory for block forms)
     const status_label: string = match (current_state) {
