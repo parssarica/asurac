@@ -1455,14 +1455,14 @@ fn parse_match<'a, 'src>(
         };
         tokprog += begintokprog;
         let matchtype = match *gettok!(tokens, tokprog) {
-            TokenType::Dot if *gettok!(tokens, tokprog + 1) == TokenType::Dot => {
-                let isinclusive = match *gettok!(tokens, tokprog + 2) {
+            TokenType::DotDot => {
+                let isinclusive = match *gettok!(tokens, tokprog + 1) {
                     TokenType::Operator(s) if s == "=" => {
-                        tokprog += 3;
+                        tokprog += 2;
                         true
                     }
                     _ => {
-                        tokprog += 2;
+                        tokprog += 1;
                         false
                     }
                 };
@@ -3458,6 +3458,44 @@ mod tests {
                     ),
                     (
                         MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(2)))),
+                        arena.alloc(Node::Expr(Expr::Ident("val2")))
+                    ),
+                    (
+                        MatchType::AnyMatch,
+                        arena.alloc(Node::Expr(Expr::Ident("val3")))
+                    ),
+                ],
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_match_test2() {
+        let tokens = lexer("match (x) { 1..3 => val, 3..=4 => val2, _ => val3 }").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Match {
+                value: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                matches: vec![
+                    (
+                        MatchType::RangeMatch {
+                            begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
+                            end: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
+                            inclusive: false,
+                        },
+                        arena.alloc(Node::Expr(Expr::Ident("val")))
+                    ),
+                    (
+                        MatchType::RangeMatch {
+                            begin: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
+                            end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
+                            inclusive: true,
+                        },
                         arena.alloc(Node::Expr(Expr::Ident("val2")))
                     ),
                     (
