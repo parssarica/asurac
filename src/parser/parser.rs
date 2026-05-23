@@ -1447,7 +1447,9 @@ fn parse_match<'a, 'src>(
     tokprog += 2;
 
     while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
-        let (begin, begintokprog) = if tokens[tokprog].toktype == TokenType::Underscore {
+        let (begin, begintokprog) = if tokens[tokprog].toktype == TokenType::Underscore
+            || tokens[tokprog].toktype == TokenType::DotDot
+        {
             (None, 0)
         } else {
             let (expr, exprprog) = parse_expr(arena, &tokens[tokprog..], 0)?;
@@ -1466,7 +1468,14 @@ fn parse_match<'a, 'src>(
                         false
                     }
                 };
-                let (end, endprog) = parse_expr(arena, gettokrange!(tokens, tokprog..), 0)?;
+                let (end, endprog) = if tokprog < tokens.len()
+                    && tokens[tokprog].toktype == TokenType::FatArrow
+                {
+                    (None, 0)
+                } else {
+                    let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, tokprog..), 0)?;
+                    (Some(expr), exprprog)
+                };
                 tokprog += endprog;
                 match *gettok!(tokens, tokprog) {
                     TokenType::FatArrow => (),
@@ -1474,8 +1483,8 @@ fn parse_match<'a, 'src>(
                 }
 
                 MatchType::RangeMatch {
-                    begin: Some(begin.unwrap()),
-                    end: Some(end),
+                    begin: begin,
+                    end: end,
                     inclusive: isinclusive,
                 }
             }
@@ -3495,6 +3504,44 @@ mod tests {
                             begin: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
                             end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
                             inclusive: true,
+                        },
+                        arena.alloc(Node::Expr(Expr::Ident("val2")))
+                    ),
+                    (
+                        MatchType::AnyMatch,
+                        arena.alloc(Node::Expr(Expr::Ident("val3")))
+                    ),
+                ],
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_match_test3() {
+        let tokens = lexer("match (x) { 1.. => val, ..4 => val2, _ => val3 }").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Match {
+                value: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                matches: vec![
+                    (
+                        MatchType::RangeMatch {
+                            begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
+                            end: None,
+                            inclusive: false,
+                        },
+                        arena.alloc(Node::Expr(Expr::Ident("val")))
+                    ),
+                    (
+                        MatchType::RangeMatch {
+                            begin: None,
+                            end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
+                            inclusive: false,
                         },
                         arena.alloc(Node::Expr(Expr::Ident("val2")))
                     ),
