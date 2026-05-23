@@ -2,7 +2,47 @@ use crate::common::Either;
 use crate::lexer::lexer::{Token, TokenType};
 use crate::CodePlace;
 use std::borrow::Cow;
+use std::ops::RangeBounds;
 use typed_arena::Arena;
+
+macro_rules! gettok {
+    ($tokens:expr, $x:expr) => {
+        &$tokens
+            .get($x)
+            .ok_or_else(|| vec![(ParserError::NoToken, $tokens[$x - 1].place)])?
+            .toktype
+    };
+}
+
+macro_rules! gettokerr {
+    ($tokens:expr, $x:expr, $err:expr) => {
+        &$tokens
+            .get($x)
+            .ok_or_else(|| vec![($err, $tokens[$x - 1].place)])?
+            .toktype
+    };
+}
+
+macro_rules! gettokraw {
+    ($tokens:expr, $x:expr) => {
+        &$tokens
+            .get($x)
+            .ok_or_else(|| vec![(ParserError::NoToken, $tokens[$x - 1].place)])?
+    };
+}
+
+macro_rules! gettokrange {
+    ($tokens:expr, $x:expr) => {{
+        let start_idx = match $x.start_bound() {
+            std::ops::Bound::Included(&idx) => idx,
+            std::ops::Bound::Excluded(&idx) => idx + 1,
+            std::ops::Bound::Unbounded => 0,
+        };
+        $tokens
+            .get($x)
+            .ok_or_else(|| vec![(ParserError::NoToken, $tokens[start_idx - 1].place)])?
+    }};
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Node<'a, 'src> {
@@ -204,12 +244,7 @@ fn parse_type<'a, 'src>(
         TokenType::Ident(s) => Some(s),
         TokenType::LeftParenthesis => {
             let mut types: Vec<Box<Type<'a, 'src>>> = Vec::new();
-            while tokens
-                .get(tokprog)
-                .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-                .toktype
-                != TokenType::RightParenthesis
-            {
+            while *gettok!(tokens, tokprog) != TokenType::RightParenthesis {
                 let (ty, ty_tokprog) = parse_type(arena, &tokens[tokprog..])?;
                 tokprog += ty_tokprog;
                 types.push(Box::new(ty));
@@ -248,21 +283,12 @@ fn parse_type<'a, 'src>(
                 }
             };
             tokprog += sztokprog;
-            match tokens
-                .get(tokprog)
-                .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-                .toktype
-            {
+            match *gettok!(tokens, tokprog) {
                 TokenType::RightSquareBracket => (),
                 _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
             }
             tokprog += 1;
-            let (arrtype, tytokprog) = parse_type(
-                arena,
-                tokens
-                    .get(tokprog..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?,
-            )?;
+            let (arrtype, tytokprog) = parse_type(arena, gettokrange!(tokens, tokprog..))?;
             tokprog += tytokprog;
             parsedtype = Some(if isslice {
                 Type::Slice {
@@ -286,30 +312,13 @@ fn parse_type<'a, 'src>(
             TokenType::Operator(s) if s == "<" => {
                 let mut generictypes = Vec::new();
                 let mut i = tokprog + 1;
-                while tokens
-                    .get(i)
-                    .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?
-                    .toktype
-                    != TokenType::Operator(">")
-                {
+                while *gettok!(tokens, i) != TokenType::Operator(">") {
                     let generictypeprog = {
-                        let (gtypename, gtypeprog) = parse_type(
-                            arena,
-                            tokens
-                                .get(i..)
-                                .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?,
-                        )?;
+                        let (gtypename, gtypeprog) = parse_type(arena, gettokrange!(tokens, i..))?;
                         generictypes.push(Box::new(gtypename));
                         gtypeprog
                     };
-                    match tokens
-                        .get(i + generictypeprog)
-                        .ok_or(vec![(
-                            ParserError::NoToken,
-                            tokens[i + generictypeprog - 1].place,
-                        )])?
-                        .toktype
-                    {
+                    match *gettok!(tokens, i + generictypeprog) {
                         TokenType::Operator(x) if x == ">" => (),
                         TokenType::Comma => i += 1,
                         _ => {
@@ -354,11 +363,7 @@ fn parse_type<'a, 'src>(
                 TokenType::Dot => {
                     parsedcur = Type::Module {
                         modtype: Box::new(parsedcur),
-                        modfield: match tokens
-                            .get(tokprog + 1)
-                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-                            .toktype
-                        {
+                        modfield: match *gettok!(tokens, tokprog + 1) {
                             TokenType::Ident(s) => s,
                             _ => {
                                 return Err(vec![(
@@ -394,34 +399,20 @@ fn parse_function<'a, 'src>(
     ispublic: bool,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
-    let funcname = match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    let funcname = match *gettok!(tokens, 1) {
         TokenType::Ident(s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     };
     let mut arguments: Vec<(&'src str, Type)> = Vec::new();
     let mut return_type_given = true;
 
-    match tokens
-        .get(2)
-        .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 2) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     }
 
     while !matches!(
-        tokens
-            .get(tokprog)
-            .ok_or(vec![(
-                ParserError::UnclosedParenthesis,
-                tokens[tokprog - 1].place
-            )])?
-            .toktype,
+        *gettokerr!(tokens, tokprog, ParserError::UnclosedParenthesis),
         TokenType::RightParenthesis
     ) {
         let argname = match tokens[tokprog].toktype {
@@ -434,11 +425,7 @@ fn parse_function<'a, 'src>(
             }
         };
 
-        match tokens
-            .get(tokprog + 1)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog + 1) {
             TokenType::Colon => (),
             _ => {
                 return Err(vec![(
@@ -448,22 +435,13 @@ fn parse_function<'a, 'src>(
             }
         }
 
-        let (argtype, typetokprog) = parse_type(
-            arena,
-            tokens
-                .get(tokprog + 2..)
-                .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
-        )?;
+        let (argtype, typetokprog) = parse_type(arena, gettokrange!(tokens, tokprog + 2..))?;
 
         arguments.push((argname, argtype));
         tokprog += typetokprog + 2;
     }
 
-    match tokens
-        .get(tokprog + 1)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog + 1) {
         TokenType::Arrow => (),
         _ => {
             tokprog -= 2;
@@ -473,12 +451,7 @@ fn parse_function<'a, 'src>(
 
     let (returntype, returntypetokprog) = if return_type_given {
         {
-            let (returntype, rttokprog) = parse_type(
-                arena,
-                tokens
-                    .get(tokprog + 2..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
-            )?;
+            let (returntype, rttokprog) = parse_type(arena, gettokrange!(tokens, tokprog + 2..))?;
             (Some(returntype), rttokprog)
         }
     } else {
@@ -486,30 +459,17 @@ fn parse_function<'a, 'src>(
     };
     tokprog += returntypetokprog - 1;
 
-    let (body, tokprog2) = match tokens
-        .get(tokprog + 3)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?
-        .toktype
-    {
+    let (body, tokprog2) = match *gettok!(tokens, tokprog + 3) {
         TokenType::LeftCurlyBracket => {
             tokprog += 3;
-            parse_stmt_group(
-                arena,
-                tokens
-                    .get(tokprog..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?,
-            )?
+            parse_stmt_group(arena, gettokrange!(tokens, tokprog..))?
         }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
     };
 
     tokprog += tokprog2;
 
-    match tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog) {
         TokenType::RightCurlyBracket => (),
         _ => {
             return Err(vec![(
@@ -541,60 +501,38 @@ fn parse_variable<'a, 'src>(
     };
     let mut val_provided = false;
 
-    let varname = match (tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?)
-    .toktype
-    {
+    let varname = match *gettok!(tokens, 1) {
         TokenType::Ident(ref s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     };
 
-    match (tokens
-        .get(2)
-        .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?)
-    .toktype
-    {
+    match *gettok!(tokens, 2) {
         TokenType::Colon => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     }
 
-    let (vartype, tokprog_vartype) = parse_type(
-        arena,
-        tokens
-            .get(3..)
-            .ok_or(vec![(ParserError::NoToken, tokens[2].place)])?,
-    )?;
+    let (vartype, tokprog_vartype) = parse_type(arena, gettokrange!(tokens, 3..))?;
 
-    match (tokens
-        .get(tokprog_vartype + 3)
-        .ok_or(vec![(ParserError::NoToken, tokens[3].place)])?)
-    .toktype
-    {
+    match *gettok!(tokens, tokprog_vartype + 3) {
         TokenType::Operator(s) if s == "=" => val_provided = true,
         TokenType::Semicolon => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[4].place)]),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog_vartype + 3].place,
+            )])
+        }
     }
 
     let mut val: Option<&'a Node> = None;
     let mut tok_prog = tokprog_vartype + 4;
 
     if val_provided {
-        let expr = parse_expr(
-            arena,
-            tokens
-                .get(tok_prog..)
-                .ok_or(vec![(ParserError::NoToken, tokens[tok_prog - 1].place)])?,
-            0,
-        )?;
+        let expr = parse_expr(arena, gettokrange!(tokens, tok_prog..), 0)?;
         tok_prog += expr.1;
         val = Some(expr.0);
 
-        match tokens
-            .get(tok_prog)
-            .ok_or(vec![(ParserError::NoToken, tokens[tok_prog - 1].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tok_prog) {
             TokenType::Semicolon => tok_prog += 1,
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tok_prog].place)]),
         }
@@ -623,29 +561,15 @@ fn parse_while<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     }
 
-    let output = parse_expr(
-        arena,
-        tokens
-            .get(1..)
-            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
-        0,
-    )?;
+    let output = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
     let mut tokprog = output.1 + 1;
 
-    match tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog) {
         TokenType::LeftCurlyBracket => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
     }
@@ -667,20 +591,12 @@ fn parse_for<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)])?,
     }
 
-    let (init, mut tokprog_init): (Option<&'a Node>, usize) = match tokens
-        .get(2)
-        .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?
-        .toktype
-    {
+    let (init, mut tokprog_init): (Option<&'a Node>, usize) = match *gettok!(tokens, 2) {
         TokenType::Semicolon => (None, 3),
         TokenType::Keyword(x) if x == "const" || x == "mut" => {
             let expr = parse_variable(arena, &tokens[2..], false)?;
@@ -693,11 +609,7 @@ fn parse_for<'a, 'src>(
     };
 
     if init.is_some() {
-        match tokens
-            .get(tokprog_init + 2)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog_init + 1].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog_init + 2) {
             TokenType::Semicolon => (),
             _ => {
                 return Err(vec![(
@@ -709,11 +621,7 @@ fn parse_for<'a, 'src>(
         tokprog_init += 3;
     }
 
-    let (cond, mut tokprog_cond): (Option<&'a Node>, usize) = match tokens
-        .get(tokprog_init)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog_init - 1].place)])?
-        .toktype
-    {
+    let (cond, mut tokprog_cond): (Option<&'a Node>, usize) = match *gettok!(tokens, tokprog_init) {
         TokenType::Semicolon => (None, 1),
         _ => {
             let expr = parse_expr(arena, &tokens[tokprog_init..], 0)?;
@@ -722,14 +630,7 @@ fn parse_for<'a, 'src>(
     };
 
     if cond.is_some() {
-        match tokens
-            .get(tokprog_init + tokprog_cond)
-            .ok_or(vec![(
-                ParserError::NoToken,
-                tokens[tokprog_init + tokprog_cond - 1].place,
-            )])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog_init + tokprog_cond) {
             TokenType::Semicolon => (),
             _ => {
                 return Err(vec![(
@@ -742,30 +643,17 @@ fn parse_for<'a, 'src>(
         tokprog_cond += 1;
     }
 
-    let (update, mut tokprog_update): (Option<&'a Node>, usize) = match tokens
-        .get(tokprog_init + tokprog_cond)
-        .ok_or(vec![(
-            ParserError::NoToken,
-            tokens[tokprog_init + tokprog_cond - 1].place,
-        )])?
-        .toktype
-    {
-        TokenType::Semicolon => (None, 1),
-        _ => {
-            let expr = parse_expr(arena, &tokens[tokprog_init + tokprog_cond..], 0)?;
-            (Some(expr.0), expr.1)
-        }
-    };
+    let (update, mut tokprog_update): (Option<&'a Node>, usize) =
+        match *gettok!(tokens, tokprog_init + tokprog_cond) {
+            TokenType::Semicolon => (None, 1),
+            _ => {
+                let expr = parse_expr(arena, &tokens[tokprog_init + tokprog_cond..], 0)?;
+                (Some(expr.0), expr.1)
+            }
+        };
 
     if update.is_some() {
-        match tokens
-            .get(tokprog_init + tokprog_cond + tokprog_update)
-            .ok_or(vec![(
-                ParserError::NoToken,
-                tokens[tokprog_init + tokprog_cond + tokprog_update - 1].place,
-            )])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog_init + tokprog_cond + tokprog_update) {
             TokenType::Semicolon => (),
             _ => {
                 return Err(vec![(
@@ -778,14 +666,7 @@ fn parse_for<'a, 'src>(
         tokprog_update += 1;
     }
 
-    match tokens
-        .get(tokprog_init + tokprog_cond + tokprog_update)
-        .ok_or(vec![(
-            ParserError::NoToken,
-            tokens[tokprog_init + tokprog_cond + tokprog_update - 1].place,
-        )])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog_init + tokprog_cond + tokprog_update) {
         TokenType::RightParenthesis => (),
         _ => {
             return Err(vec![(
@@ -795,35 +676,25 @@ fn parse_for<'a, 'src>(
         }
     }
 
-    let (body, tokprog_body) = match tokens
-        .get(tokprog_init + tokprog_cond + tokprog_update + 1)
-        .ok_or(vec![(
-            ParserError::NoToken,
-            tokens[tokprog_init + tokprog_cond + tokprog_update].place,
-        )])?
-        .toktype
-    {
-        TokenType::LeftCurlyBracket => parse_expr(
-            arena,
-            &tokens[tokprog_init + tokprog_cond + tokprog_update + 1..],
-            0,
-        )?,
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[tokprog_init + tokprog_cond + tokprog_update + 1].place,
-            )])
-        }
-    };
+    let (body, tokprog_body) =
+        match *gettok!(tokens, tokprog_init + tokprog_cond + tokprog_update + 1) {
+            TokenType::LeftCurlyBracket => parse_expr(
+                arena,
+                &tokens[tokprog_init + tokprog_cond + tokprog_update + 1..],
+                0,
+            )?,
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[tokprog_init + tokprog_cond + tokprog_update + 1].place,
+                )])
+            }
+        };
 
-    match tokens
-        .get(tokprog_init + tokprog_cond + tokprog_update + tokprog_body)
-        .ok_or(vec![(
-            ParserError::NoToken,
-            tokens[tokprog_init + tokprog_cond + tokprog_update + tokprog_body - 1].place,
-        )])?
-        .toktype
-    {
+    match *gettok!(
+        tokens,
+        tokprog_init + tokprog_cond + tokprog_update + tokprog_body
+    ) {
         TokenType::RightCurlyBracket => (),
         _ => {
             return Err(vec![(
@@ -848,73 +719,39 @@ fn parse_foreach<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     }
 
-    let var = match tokens
-        .get(2)
-        .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?
-        .toktype
-    {
+    let var = match *gettok!(tokens, 2) {
         TokenType::Ident(s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     };
 
-    match tokens
-        .get(3)
-        .ok_or(vec![(ParserError::NoToken, tokens[2].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 3) {
         TokenType::Colon => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[3].place)]),
     }
 
-    let vartype = match tokens
-        .get(4)
-        .ok_or(vec![(ParserError::NoToken, tokens[3].place)])?
-        .toktype
-    {
+    let vartype = match *gettok!(tokens, 4) {
         TokenType::Ident(s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[4].place)]),
     };
 
-    match tokens
-        .get(5)
-        .ok_or(vec![(ParserError::NoToken, tokens[4].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 5) {
         TokenType::Keyword(s) if s == "in" => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[5].place)]),
     }
 
-    let (iter, tokprog_iter) = parse_expr(
-        arena,
-        tokens
-            .get(6..)
-            .ok_or(vec![(ParserError::NoToken, tokens[5].place)])?,
-        0,
-    )?;
+    let (iter, tokprog_iter) = parse_expr(arena, gettokrange!(tokens, 6..), 0)?;
 
-    match tokens
-        .get(tokprog_iter + 6)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog_iter + 5].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog_iter + 6) {
         TokenType::RightParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[6].place)]),
     }
 
-    let (expr, tokprog) = match tokens
-        .get(tokprog_iter + 7)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog_iter + 6].place)])?
-        .toktype
-    {
+    let (expr, tokprog) = match *gettok!(tokens, tokprog_iter + 7) {
         TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog_iter + 7..], 0)?,
         _ => {
             return Err(vec![(
@@ -940,46 +777,25 @@ fn parse_struct<'a, 'src>(
     ispublic: bool,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tokprog = 3;
-    let structname = match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    let structname = match *gettok!(tokens, 1) {
         TokenType::Ident(s) => s,
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     };
     let mut fields: Vec<(&'src str, Type, bool)> = Vec::new();
 
-    match tokens
-        .get(2)
-        .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 2) {
         TokenType::LeftCurlyBracket => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     }
 
-    while tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-        != TokenType::RightCurlyBracket
-    {
+    while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
         let fieldname;
         let mut is_public = false;
-        match tokens
-            .get(tokprog)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog) {
             TokenType::Keyword(s) if s == "pub" => {
                 is_public = true;
                 tokprog += 1;
-                match tokens
-                    .get(tokprog)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-                    .toktype
-                {
+                match *gettok!(tokens, tokprog) {
                     TokenType::Ident(s) => fieldname = s,
                     _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
                 }
@@ -988,11 +804,7 @@ fn parse_struct<'a, 'src>(
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
 
-        match tokens
-            .get(tokprog + 1)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog + 1) {
             TokenType::Colon => (),
             _ => {
                 return Err(vec![(
@@ -1001,20 +813,11 @@ fn parse_struct<'a, 'src>(
                 )])
             }
         }
-        let (fieldtype, typetokprog) = parse_type(
-            arena,
-            tokens
-                .get(tokprog + 2..)
-                .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
-        )?;
+        let (fieldtype, typetokprog) = parse_type(arena, gettokrange!(tokens, tokprog + 2..))?;
 
         tokprog += typetokprog;
 
-        match tokens
-            .get(tokprog + 2)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog + 2) {
             TokenType::Semicolon => (),
             _ => {
                 return Err(vec![(
@@ -1043,13 +846,7 @@ fn parse_return<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let expr = parse_expr(
-        arena,
-        tokens
-            .get(1..)
-            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-        0,
-    )?;
+    let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
     Ok((arena.alloc(Node::Expr(Expr::Return(expr.0))), expr.1))
 }
 
@@ -1057,13 +854,7 @@ fn parse_defer<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (expr, mut exprtokprog) = parse_expr(
-        arena,
-        tokens
-            .get(1..)
-            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-        0,
-    )?;
+    let (expr, mut exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
     match tokens[1].toktype {
         TokenType::LeftCurlyBracket => (),
         _ => match tokens[exprtokprog + 1].toktype {
@@ -1083,13 +874,7 @@ fn parse_free<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (expr, mut exprtokprog) = parse_expr(
-        arena,
-        tokens
-            .get(1..)
-            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-        0,
-    )?;
+    let (expr, mut exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
     match tokens[exprtokprog + 1].toktype {
         TokenType::Semicolon => exprtokprog += 1,
         _ => {
@@ -1107,13 +892,7 @@ fn parse_yield<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (expr, mut exprtokprog) = parse_expr(
-        arena,
-        tokens
-            .get(1..)
-            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-        0,
-    )?;
+    let (expr, mut exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
     match tokens[exprtokprog + 1].toktype {
         TokenType::Semicolon => exprtokprog += 1,
         _ => {
@@ -1131,12 +910,7 @@ fn parse_stmt_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    parse_expr_block(
-        arena,
-        tokens
-            .get(1..)
-            .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-    )
+    parse_expr_block(arena, gettokrange!(tokens, 1..))
 }
 
 fn parse_stmt<'a, 'src>(
@@ -1185,11 +959,7 @@ fn parse_stmt<'a, 'src>(
                 let (expr, tokprog) = parse_expr(&arena, &tokens[i..], 0)?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(expr)));
                 if expr_require_semicolon(expr) {
-                    match tokens
-                        .get(tokprog + i)
-                        .ok_or(vec![(ParserError::NoToken, tokens[tokprog + i - 1].place)])?
-                        .toktype
-                    {
+                    match *gettok!(tokens, tokprog + i) {
                         TokenType::Semicolon => (),
                         _ => {
                             return Err(vec![(
@@ -1292,27 +1062,9 @@ fn parse_function_call<'a, 'src>(
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tok_prog = 1;
     let mut arguments: Vec<&'a Node<'a, 'src>> = Vec::new();
-    while tokens
-        .get(tok_prog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tok_prog - 1].place)])?
-        .toktype
-        != TokenType::RightParenthesis
-    {
-        let (expr, tok_prog2) = parse_expr(
-            arena,
-            tokens
-                .get(tok_prog..)
-                .ok_or(vec![(ParserError::NoToken, tokens[tok_prog].place)])?,
-            0,
-        )?;
-        match tokens
-            .get(tok_prog + tok_prog2)
-            .ok_or(vec![(
-                ParserError::NoToken,
-                tokens[tok_prog + tok_prog2 - 1].place,
-            )])?
-            .toktype
-        {
+    while *gettok!(tokens, tok_prog) != TokenType::RightParenthesis {
+        let (expr, tok_prog2) = parse_expr(arena, gettokrange!(tokens, tok_prog..), 0)?;
+        match *gettok!(tokens, tok_prog + tok_prog2) {
             TokenType::Comma => (),
             TokenType::RightParenthesis => tok_prog -= 1,
             _ => {
@@ -1343,14 +1095,7 @@ fn parse_expr_block<'a, 'src>(
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let (group, tok_prog) = parse_stmt(arena, tokens)?;
 
-    match tokens
-        .get(tok_prog)
-        .ok_or(vec![(
-            ParserError::NoToken,
-            tokens[tok_prog - (if tok_prog == 0 { 0 } else { 1 })].place,
-        )])?
-        .toktype
-    {
+    match *gettok!(tokens, tok_prog) {
         TokenType::RightCurlyBracket => (),
         _ => return Err(vec![(ParserError::NoToken, tokens[tok_prog].place)]),
     }
@@ -1369,12 +1114,7 @@ fn parse_expr_group<'a, 'src>(
     if tok_str == "," {
         tuple_items.push(output);
         tok_prog += 1;
-        while tokens
-            .get(tok_prog)
-            .ok_or(vec![(ParserError::NoToken, tokens[tok_prog - 1].place)])?
-            .get_str()
-            != ")"
-        {
+        while (*gettokraw!(tokens, tok_prog)).get_str() != ")" {
             let (exproutput, tok_prog2) = parse_expr(arena, &tokens[tok_prog..], 0)?;
             tok_prog += tok_prog2;
             if let Some(x) = tokens.get(tok_prog) {
@@ -1400,37 +1140,19 @@ fn parse_if_expr<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     }
 
-    let (cond, mut tokprog) = parse_expr(
-        arena,
-        tokens
-            .get(2..)
-            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
-        0,
-    )?;
+    let (cond, mut tokprog) = parse_expr(arena, gettokrange!(tokens, 2..), 0)?;
     tokprog += 2;
-    match tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
     }
 
-    let (body, tokprog_body) = match tokens
-        .get(tokprog + 1)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-    {
+    let (body, tokprog_body) = match *gettok!(tokens, tokprog + 1) {
         TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog + 1..], 0)?,
         _ => {
             return Err(vec![(
@@ -1445,14 +1167,7 @@ fn parse_if_expr<'a, 'src>(
     } else {
         match tokens[tokprog + tokprog_body + 1].toktype {
             TokenType::Keyword(s) if s == "else" => {
-                match tokens
-                    .get(tokprog + tokprog_body + 2)
-                    .ok_or(vec![(
-                        ParserError::NoToken,
-                        tokens[tokprog + tokprog_body + 1].place,
-                    )])?
-                    .toktype
-                {
+                match *gettok!(tokens, tokprog + tokprog_body + 2) {
                     TokenType::LeftCurlyBracket => {
                         let (expr, tokprog_else) =
                             parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0)?;
@@ -1494,11 +1209,7 @@ fn parse_struct_obj<'a, 'src>(
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
     };
 
-    match tokens
-        .get(tytokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tytokprog - 1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tytokprog) {
         TokenType::LeftCurlyBracket => (),
         _ => return Err(vec![(ParserError::NoToken, tokens[tytokprog].place)]),
     }
@@ -1515,11 +1226,7 @@ fn parse_struct_obj<'a, 'src>(
             TokenType::Ident(s) => s,
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         };
-        match tokens
-            .get(tokprog + 1)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog + 1) {
             TokenType::Colon => (),
             _ => {
                 return Err(vec![(
@@ -1529,21 +1236,11 @@ fn parse_struct_obj<'a, 'src>(
             }
         }
         let fieldnode = {
-            let (fnode, tytokprog) = parse_expr(
-                arena,
-                tokens
-                    .get(tokprog + 2..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
-                0,
-            )?;
+            let (fnode, tytokprog) = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0)?;
             tokprog += tytokprog;
             fnode
         };
-        match tokens
-            .get(tokprog + 2)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog + 2) {
             TokenType::Comma => (),
             TokenType::RightCurlyBracket => tokprog -= 1,
             _ => {
@@ -1578,39 +1275,21 @@ fn parse_attempt<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     }
 
     let mut tokprog = 2;
-    let (name, nameprog) = parse_expr(
-        arena,
-        tokens
-            .get(2..)
-            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
-        0,
-    )?;
+    let (name, nameprog) = parse_expr(arena, gettokrange!(tokens, 2..), 0)?;
     tokprog += nameprog;
 
-    match tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
     }
 
-    match tokens
-        .get(tokprog + 1)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog + 1) {
         TokenType::LeftCurlyBracket => (),
         _ => {
             return Err(vec![(
@@ -1628,21 +1307,12 @@ fn parse_attempt<'a, 'src>(
 
     tokprog += 2;
 
-    while tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-        != TokenType::RightCurlyBracket
-    {
+    while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
         match tokens[tokprog].toktype {
             TokenType::Ident(s) => {
                 match s {
                     "value" | "fail" => {
-                        match tokens
-                            .get(tokprog + 1)
-                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-                            .toktype
-                        {
+                        match *gettok!(tokens, tokprog + 1) {
                             TokenType::LeftParenthesis => (),
                             _ => {
                                 return Err(vec![(
@@ -1652,11 +1322,7 @@ fn parse_attempt<'a, 'src>(
                             }
                         }
 
-                        match tokens
-                            .get(tokprog + 2)
-                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
-                            .toktype
-                        {
+                        match *gettok!(tokens, tokprog + 2) {
                             TokenType::Ident(n) => {
                                 if s == "value" {
                                     if valuename.is_some() {
@@ -1692,11 +1358,7 @@ fn parse_attempt<'a, 'src>(
                             }
                         }
 
-                        match tokens
-                            .get(tokprog + 3)
-                            .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 2].place)])?
-                            .toktype
-                        {
+                        match *gettok!(tokens, tokprog + 3) {
                             TokenType::RightParenthesis => (),
                             _ => {
                                 return Err(vec![(
@@ -1715,11 +1377,7 @@ fn parse_attempt<'a, 'src>(
                     }
                     _ => return Err(vec![(ParserError::UnexpectedField, tokens[tokprog].place)]),
                 }
-                match tokens
-                    .get(tokprog + 1)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-                    .toktype
-                {
+                match *gettok!(tokens, tokprog + 1) {
                     TokenType::FatArrow => (),
                     _ => {
                         return Err(vec![(
@@ -1728,13 +1386,7 @@ fn parse_attempt<'a, 'src>(
                         )])
                     }
                 }
-                let (expr, exprprog) = parse_expr(
-                    arena,
-                    tokens
-                        .get(tokprog + 2..)
-                        .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?,
-                    0,
-                )?;
+                let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0)?;
                 tokprog += exprprog + 2;
                 match s {
                     "value" => valueexpr = Some(expr),
@@ -1744,11 +1396,7 @@ fn parse_attempt<'a, 'src>(
             }
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
-        match tokens
-            .get(tokprog)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
             _ => return Err(vec![(ParserError::NoToken, tokens[tokprog].place)]),
@@ -1772,39 +1420,21 @@ fn parse_match<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    match tokens
-        .get(1)
-        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     }
 
-    let (value, mut tokprog) = parse_expr(
-        arena,
-        tokens
-            .get(2..)
-            .ok_or(vec![(ParserError::NoToken, tokens[1].place)])?,
-        0,
-    )?;
+    let (value, mut tokprog) = parse_expr(arena, gettokrange!(tokens, 2..), 0)?;
     let mut matches: Vec<(MatchType, &'a Node<'a, 'src>)> = Vec::new();
     tokprog += 2;
 
-    match tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
     }
 
-    match tokens
-        .get(tokprog + 1)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-        .toktype
-    {
+    match *gettok!(tokens, tokprog + 1) {
         TokenType::LeftCurlyBracket => (),
         _ => {
             return Err(vec![(
@@ -1816,12 +1446,7 @@ fn parse_match<'a, 'src>(
 
     tokprog += 2;
 
-    while tokens
-        .get(tokprog)
-        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-        .toktype
-        != TokenType::RightCurlyBracket
-    {
+    while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
         let (begin, begintokprog) = if tokens[tokprog].toktype == TokenType::Underscore {
             (None, 0)
         } else {
@@ -1829,23 +1454,9 @@ fn parse_match<'a, 'src>(
             (Some(expr), exprprog)
         };
         tokprog += begintokprog;
-        let matchtype = match tokens
-            .get(tokprog)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-            .toktype
-        {
-            TokenType::Dot
-                if tokens
-                    .get(tokprog + 1)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?
-                    .toktype
-                    == TokenType::Dot =>
-            {
-                let isinclusive = match tokens
-                    .get(tokprog + 2)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog + 1].place)])?
-                    .toktype
-                {
+        let matchtype = match *gettok!(tokens, tokprog) {
+            TokenType::Dot if *gettok!(tokens, tokprog + 1) == TokenType::Dot => {
+                let isinclusive = match *gettok!(tokens, tokprog + 2) {
                     TokenType::Operator(s) if s == "=" => {
                         tokprog += 3;
                         true
@@ -1855,19 +1466,9 @@ fn parse_match<'a, 'src>(
                         false
                     }
                 };
-                let (end, endprog) = parse_expr(
-                    arena,
-                    tokens
-                        .get(tokprog..)
-                        .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?,
-                    0,
-                )?;
+                let (end, endprog) = parse_expr(arena, gettokrange!(tokens, tokprog..), 0)?;
                 tokprog += endprog;
-                match tokens
-                    .get(tokprog)
-                    .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-                    .toktype
-                {
+                match *gettok!(tokens, tokprog) {
                     TokenType::FatArrow => (),
                     _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
                 }
@@ -1885,19 +1486,9 @@ fn parse_match<'a, 'src>(
             TokenType::FatArrow => MatchType::SingleMatch(begin.unwrap()),
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         };
-        let (expr, exprprog) = parse_expr(
-            arena,
-            tokens
-                .get(tokprog + 1..)
-                .ok_or(vec![(ParserError::NoToken, tokens[tokprog].place)])?,
-            0,
-        )?;
+        let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, tokprog + 1..), 0)?;
         tokprog += exprprog + 1;
-        match tokens
-            .get(tokprog)
-            .ok_or(vec![(ParserError::NoToken, tokens[tokprog - 1].place)])?
-            .toktype
-        {
+        match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
@@ -1937,9 +1528,7 @@ fn parse_expr<'a, 'src>(
             expr: {
                 let (expr, tokprog) = parse_expr(
                     arena,
-                    tokens
-                        .get(1..)
-                        .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
+                    gettokrange!(tokens, 1..),
                     operator_precedence("PREFIX"),
                 )?;
                 i += tokprog;
@@ -2024,13 +1613,7 @@ fn parse_expr<'a, 'src>(
             }))
         }
         TokenType::Keyword(s) if *s == "move" => {
-            let (expr, exprprog) = parse_expr(
-                arena,
-                tokens
-                    .get(1..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-                0,
-            )?;
+            let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
             i += exprprog;
 
@@ -2043,25 +1626,13 @@ fn parse_expr<'a, 'src>(
             expr
         }
         TokenType::Keyword(s) if *s == "default" => {
-            let (expr, exprprog) = parse_expr(
-                arena,
-                tokens
-                    .get(1..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-                0,
-            )?;
+            let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
             i += exprprog;
 
             arena.alloc(Node::Expr(Expr::Default(expr)))
         }
         TokenType::Keyword(s) if *s == "panic" => {
-            let (expr, exprprog) = parse_expr(
-                arena,
-                tokens
-                    .get(1..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-                0,
-            )?;
+            let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
             i += exprprog;
 
             arena.alloc(Node::Expr(Expr::Panic(expr)))
@@ -2073,39 +1644,21 @@ fn parse_expr<'a, 'src>(
             expr
         }
         TokenType::Operator(s) if *s == "++" => {
-            let expr = parse_expr(
-                arena,
-                tokens
-                    .get(1..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-                0,
-            )?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
             i += expr.1;
 
             arena.alloc(Node::Expr(Expr::IncrementPrefix(expr.0)))
         }
         TokenType::Operator(s) if *s == "--" => {
-            let expr = parse_expr(
-                arena,
-                tokens
-                    .get(1..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-                0,
-            )?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
             i += expr.1;
 
             arena.alloc(Node::Expr(Expr::DecrementPrefix(expr.0)))
         }
         TokenType::Operator(s) if *s == "*" => {
-            let expr = parse_expr(
-                arena,
-                tokens
-                    .get(1..)
-                    .ok_or(vec![(ParserError::NoToken, tokens[0].place)])?,
-                0,
-            )?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
             i += expr.1;
 
@@ -2123,11 +1676,7 @@ fn parse_expr<'a, 'src>(
                 "POSTFIX"
             } else {
                 if op_str == "*" {
-                    match tokens
-                        .get(i + 1)
-                        .ok_or(vec![(ParserError::NoToken, tokens[i].place)])?
-                        .toktype
-                    {
+                    match *gettok!(tokens, i + 1) {
                         TokenType::Operator(s) if s == "*" => {
                             op_str.to_mut().push('*');
                             i += 1;
@@ -2163,11 +1712,7 @@ fn parse_expr<'a, 'src>(
                     tok_prog = 1;
                     arena.alloc(Node::Expr(Expr::Member {
                         obj: left,
-                        field: match tokens
-                            .get(i)
-                            .ok_or(vec![(ParserError::NoToken, tokens[i - 1].place)])?
-                            .toktype
-                        {
+                        field: match *gettok!(tokens, i) {
                             TokenType::Ident(s) => s,
                             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[i].place)]),
                         },
@@ -2185,11 +1730,7 @@ fn parse_expr<'a, 'src>(
                 TokenType::LeftSquareBracket => {
                     let expr;
                     (expr, tok_prog) = parse_expr(arena, &tokens[i..], 0)?;
-                    match tokens
-                        .get(tok_prog + i)
-                        .ok_or(vec![(ParserError::NoToken, tokens[tok_prog + i - 1].place)])?
-                        .toktype
-                    {
+                    match *gettok!(tokens, tok_prog + i) {
                         TokenType::RightSquareBracket => (),
                         _ => {
                             return Err(vec![(
@@ -2234,6 +1775,57 @@ fn parse_expr<'a, 'src>(
 mod tests {
     use super::*;
     use crate::lexer::lexer::lexer;
+
+    #[test]
+    fn gettok_macro_test1() -> Result<(), Vec<(ParserError, CodePlace)>> {
+        let tokens = lexer("fnc(123, 456);").unwrap();
+
+        let tok = gettok!(tokens, 2);
+
+        assert_eq!(*tok, TokenType::Number(123));
+        Ok(())
+    }
+
+    #[test]
+    fn gettok_macro_test2() -> Result<(), Vec<(ParserError, CodePlace)>> {
+        let tokens = lexer("fnc(123, 456);").unwrap();
+
+        let tok = gettokrange!(tokens, 1..);
+
+        assert_eq!(tok, &tokens[1..]);
+        Ok(())
+    }
+
+    #[test]
+    fn gettok_macro_test3() -> Result<(), Vec<(ParserError, CodePlace)>> {
+        let tokens = lexer("fnc(123, 456);").unwrap();
+
+        let tok = gettokraw!(tokens, 2);
+
+        assert_eq!(
+            **tok,
+            Token {
+                toktype: TokenType::Number(123),
+                place: CodePlace {
+                    beginline: 1,
+                    begincol: Some(5),
+                    endline: None,
+                    endcol: None,
+                },
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gettok_macro_test4() -> Result<(), Vec<(ParserError, CodePlace)>> {
+        let tokens = lexer("fnc(123, 456);").unwrap();
+
+        let tok = gettokerr!(tokens, 2, ParserError::UnexpectedToken);
+
+        assert_eq!(*tok, TokenType::Number(123));
+        Ok(())
+    }
 
     #[test]
     fn parse_expr_test1() {
