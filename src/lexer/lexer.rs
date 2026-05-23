@@ -26,6 +26,7 @@ pub enum TokenType<'src> {
     Arrow,
     FatArrow,
     Dot,
+    DotDot,
     Underscore,
     Undefined,
 }
@@ -58,6 +59,7 @@ impl<'src> Token<'src> {
             TokenType::Arrow => Cow::Borrowed("->"),
             TokenType::FatArrow => Cow::Borrowed("=>"),
             TokenType::Dot => Cow::Borrowed("."),
+            TokenType::DotDot => Cow::Borrowed(".."),
             TokenType::Underscore => Cow::Borrowed("_"),
             TokenType::Undefined => unreachable!(),
         }
@@ -212,8 +214,8 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
         "attempt", "match",
     ];
     let operators = [
-        "->", "?", "+", "-", "*", "/", "..", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">",
-        "<=", ">=", "<<", ">>", "&", "|", "~", "^", "%", "+=", "-=", "*=", "/=", "&=", "|=", "<<=",
+        "->", "?", "+", "-", "*", "/", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">", "<=",
+        ">=", "<<", ">>", "&", "|", "~", "^", "%", "+=", "-=", "*=", "/=", "&=", "|=", "<<=",
         ">>=", "%=", "~=", "^=", "++", "--",
     ];
     let whitespace = [' ', '\t', '\r', '\n'];
@@ -411,6 +413,10 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                 ',' => {
                     token = TokenType::Comma;
                     i += 1;
+                }
+                '.' if file.chars().nth(i + 1).unwrap_or('\x00') == '.' => {
+                    token = TokenType::DotDot;
+                    i += 2;
                 }
                 '.' => {
                     token = TokenType::Dot;
@@ -932,7 +938,7 @@ mod tests {
 
     #[test]
     fn lexer_test13() {
-        let txt = "-> => . _";
+        let txt = "-> => . _ ..";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -974,6 +980,15 @@ mod tests {
                         endline: None,
                         endcol: None,
                     },
+                },
+                Token {
+                    toktype: TokenType::DotDot,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(11),
+                        endline: None,
+                        endcol: None,
+                    }
                 }
             ]
         );
