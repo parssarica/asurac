@@ -583,7 +583,7 @@ fn parse_while<'a, 'src>(
             cond: output.0,
             body: body,
         })),
-        tokprog,
+        tokprog + 1,
     ))
 }
 
@@ -1171,7 +1171,7 @@ fn parse_if_expr<'a, 'src>(
                     TokenType::LeftCurlyBracket => {
                         let (expr, tokprog_else) =
                             parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0)?;
-                        (Some(expr), tokprog_else)
+                        (Some(expr), tokprog_else + 2)
                     }
                     TokenType::Keyword(s) if s == "if" => {
                         let (expr, tokprog_else) =
@@ -1504,7 +1504,6 @@ fn parse_match<'a, 'src>(
         }
         matches.push((matchtype, expr));
     }
-    tokprog += 1;
 
     Ok((
         arena.alloc(Node::Expr(Expr::Match {
