@@ -128,7 +128,7 @@ pub enum Expr<'a, 'src> {
         ty: Either<Type<'a, 'src>, &'a Node<'a, 'src>>,
     },
     StructObj {
-        ty: Type<'a, 'src>,
+        structobj: &'a Node<'a, 'src>,
         fields: Vec<(&'src str, &'a Node<'a, 'src>)>,
     },
     Member {
@@ -1045,7 +1045,7 @@ fn is_infix(s: &str) -> bool {
 }
 
 fn is_postfix(s: &str) -> bool {
-    s == "." || s == "(" || s == "[" || s == "->" || s == "++" || s == "--"
+    s == "." || s == "(" || s == "[" || s == "->" || s == "++" || s == "--" || s == "{"
 }
 
 fn expr_require_semicolon<'a, 'src>(s: &'a Node<'a, 'src>) -> bool {
@@ -1203,18 +1203,14 @@ fn parse_if_expr<'a, 'src>(
 fn parse_struct_obj<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
+    structobj: &'a Node<'a, 'src>,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (ty, tytokprog) = match tokens[0].toktype {
-        TokenType::Ident(_) => parse_type(arena, tokens)?,
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
-    };
-
-    match *gettok!(tokens, tytokprog) {
+    match tokens[0].toktype {
         TokenType::LeftCurlyBracket => (),
-        _ => return Err(vec![(ParserError::NoToken, tokens[tytokprog].place)]),
+        _ => return Err(vec![(ParserError::NoToken, tokens[0].place)]),
     }
 
-    let mut tokprog = tytokprog + 1;
+    let mut tokprog = 1;
     let mut endedcorrectly = false;
     let mut fields = Vec::new();
     while let Some(tok) = tokens.get(tokprog) {
@@ -1264,10 +1260,10 @@ fn parse_struct_obj<'a, 'src>(
 
     Ok((
         arena.alloc(Node::Expr(Expr::StructObj {
-            ty: ty,
+            structobj: structobj,
             fields: fields,
         })),
-        tokprog + 1,
+        tokprog,
     ))
 }
 
@@ -1522,14 +1518,7 @@ fn parse_expr<'a, 'src>(
     let mut i = 1;
     let mut left: &'a Node<'a, 'src> = match &tokens[0].toktype {
         TokenType::Number(x) => arena.alloc(Node::Expr(Expr::Number(*x))),
-        TokenType::Ident(x) => match tokens.get(1) {
-            Some(ref x) if x.toktype == TokenType::LeftCurlyBracket => {
-                let (obj, iprog) = parse_struct_obj(arena, &tokens)?;
-                i += iprog;
-                obj
-            }
-            _ => arena.alloc(Node::Expr(Expr::Ident(x))),
-        },
+        TokenType::Ident(x) => arena.alloc(Node::Expr(Expr::Ident(x))),
         TokenType::StrLiteral(x) => arena.alloc(Node::Expr(Expr::StrLiteral(x.clone()))),
         TokenType::Operator(x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
             op: tokens[0].get_str(),
@@ -1605,9 +1594,11 @@ fn parse_expr<'a, 'src>(
             } else {
                 false
             };
-            let (ty, tokprog2) = match parse_struct_obj(arena, &tokens[tokprog..]) {
-                Ok(x) => (Either::Right(x.0), x.1),
-                Err(_) => {
+            let (ty, tokprog2) = match parse_expr(arena, &tokens[tokprog..], 0) {
+                Ok(x) if matches!(x.0, Node::Expr(Expr::StructObj { .. })) => {
+                    (Either::Right(x.0), x.1)
+                }
+                _ => {
                     let (ty, typrog) = parse_type(&arena, &tokens[tokprog..])?;
                     (Either::Left(ty), typrog)
                 }
@@ -1752,6 +1743,17 @@ fn parse_expr<'a, 'src>(
                         obj: left,
                         index: expr,
                     }))
+                }
+                TokenType::LeftCurlyBracket
+                    if matches!(left, Node::Expr(Expr::Member { .. }))
+                        || matches!(left, Node::Expr(Expr::Ident(_))) =>
+                {
+                    let (obj, iprog) = parse_struct_obj(arena, &tokens[i - 1..], left)?;
+                    tok_prog = iprog;
+                    obj
+                }
+                TokenType::LeftCurlyBracket => {
+                    return Ok((left, i - 1));
                 }
                 _ => unreachable!(),
             }
@@ -2901,7 +2903,36 @@ mod tests {
                 value: Some(arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
                     ty: Either::Right(arena.alloc(Node::Expr(Expr::StructObj {
-                        ty: Type::Normal("Container"),
+                        structobj: arena.alloc(Node::Expr(Expr::Ident("Container"))),
+                        fields: vec![("a", arena.alloc(Node::Expr(Expr::Ident("b"))))],
+                    }))),
+                }))),
+                ispublic: false,
+            }))],
+        );
+    }
+
+    #[test]
+    fn parse_memalloc_test5() {
+        let tokens = lexer("mut x: Container = new utils.Container {a: b};").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Mut {
+                name: "x",
+                vartype: Type::Normal("Container"),
+                value: Some(arena.alloc(Node::Expr(Expr::New {
+                    islocal: false,
+                    ty: Either::Right(arena.alloc(Node::Expr(Expr::StructObj {
+                        structobj: arena.alloc(Node::Expr(Expr::Member {
+                            obj: arena.alloc(Node::Expr(Expr::Ident("utils"))),
+                            field: "Container",
+                            dereferencing: false,
+                        })),
                         fields: vec![("a", arena.alloc(Node::Expr(Expr::Ident("b"))))],
                     }))),
                 }))),
@@ -2921,7 +2952,7 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::StructObj {
-                ty: Type::Normal("Container"),
+                structobj: arena.alloc(Node::Expr(Expr::Ident("Container"))),
                 fields: vec![
                     ("id", arena.alloc(Node::Expr(Expr::Ident("id")))),
                     (
@@ -2950,7 +2981,28 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::StructObj {
-                ty: Type::Normal("Container"),
+                structobj: arena.alloc(Node::Expr(Expr::Ident("Container"))),
+                fields: vec![],
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_structinit_test3() {
+        let tokens = lexer("utils.Container {}").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::StructObj {
+                structobj: arena.alloc(Node::Expr(Expr::Member {
+                    obj: arena.alloc(Node::Expr(Expr::Ident("utils"))),
+                    field: "Container",
+                    dereferencing: false,
+                })),
                 fields: vec![],
             }))
         );
