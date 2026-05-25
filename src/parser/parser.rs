@@ -91,6 +91,7 @@ pub enum Stmt<'a, 'src> {
     Struct {
         name: &'src str,
         fields: Vec<(&'src str, Type<'a, 'src>, bool)>,
+        methods: Vec<&'a Node<'a, 'src>>,
         ispublic: bool,
     },
     Defer(&'a Node<'a, 'src>),
@@ -790,6 +791,7 @@ fn parse_struct<'a, 'src>(
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
     };
     let mut fields: Vec<(&'src str, Type, bool)> = Vec::new();
+    let mut methods: Vec<&'a Node<'a, 'src>> = Vec::new();
 
     match *gettok!(tokens, 2) {
         TokenType::LeftCurlyBracket => (),
@@ -803,12 +805,19 @@ fn parse_struct<'a, 'src>(
             TokenType::Keyword(s) if s == "pub" => {
                 is_public = true;
                 tokprog += 1;
-                match *gettok!(tokens, tokprog) {
-                    TokenType::Ident(s) => fieldname = s,
-                    _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
-                }
             }
+            TokenType::Keyword(_) | TokenType::Ident(_) => (),
+            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        }
+
+        match *gettok!(tokens, tokprog) {
             TokenType::Ident(s) => fieldname = s,
+            TokenType::Keyword(s) if s == "fn" => {
+                let fnc = parse_function(arena, &tokens[tokprog..], is_public)?;
+                tokprog += fnc.1;
+                methods.push(fnc.0);
+                continue;
+            }
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
 
@@ -844,6 +853,7 @@ fn parse_struct<'a, 'src>(
         arena.alloc(Node::Stmt(Stmt::Struct {
             name: structname,
             fields: fields,
+            methods: methods,
             ispublic: ispublic,
         })),
         tokprog,
@@ -2694,6 +2704,7 @@ mod tests {
                     ("b", Type::Normal("i32"), true),
                     ("c", Type::Normal("i32"), false)
                 ],
+                methods: Vec::new(),
                 ispublic: false,
             }))]
         );
@@ -2711,7 +2722,8 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Struct {
                 name: "X",
-                fields: vec![],
+                fields: Vec::new(),
+                methods: Vec::new(),
                 ispublic: false,
             }))]
         );
@@ -2729,8 +2741,34 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Struct {
                 name: "X",
-                fields: vec![],
+                fields: Vec::new(),
+                methods: Vec::new(),
                 ispublic: true,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_struct_test4() {
+        let arena = Arena::new();
+
+        let tokens = lexer("struct X {pub fn shift_x(self*) {}}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Struct {
+                name: "X",
+                fields: Vec::new(),
+                methods: vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                    name: "shift_x",
+                    arguments: vec![("self", Type::Pointer(Box::new(Type::Normal("self"))))],
+                    returntype: None,
+                    body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    ispublic: true,
+                }))],
+                ispublic: false,
             }))]
         );
     }
