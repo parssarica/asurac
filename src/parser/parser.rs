@@ -446,6 +446,17 @@ fn parse_function<'a, 'src>(
 
         let (argtype, typetokprog) = parse_type(arena, gettokrange!(tokens, tokprog + 2..))?;
 
+        match gettok!(tokens, tokprog + typetokprog + 2) {
+            TokenType::Comma => tokprog += 1,
+            TokenType::RightParenthesis => (),
+            _ => {
+                return Err(vec![(
+                    ParserError::UnexpectedToken,
+                    tokens[tokprog + typetokprog + 3].place,
+                )])
+            }
+        }
+
         arguments.push((argname, argtype));
         tokprog += typetokprog + 2;
     }
@@ -2367,6 +2378,26 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
                 name: "fnc",
                 arguments: vec![("self", Type::Pointer(Box::new(Type::Normal("self"))))],
+                returntype: None,
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_function_test9() {
+        let arena = Arena::new();
+
+        let tokens = lexer("fn main(x: i32, y: i32) {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                name: "main",
+                arguments: vec![("x", Type::Normal("i32")), ("y", Type::Normal("i32"))],
                 returntype: None,
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
                 ispublic: false,
