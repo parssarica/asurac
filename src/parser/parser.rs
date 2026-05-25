@@ -100,6 +100,7 @@ pub enum Stmt<'a, 'src> {
         enumname: &'src str,
         enumtype: Type<'a, 'src>,
         fields: Vec<(&'src str, Option<&'a Node<'a, 'src>>)>,
+        methods: Vec<&'a Node<'a, 'src>>,
         ispublic: bool,
     },
 }
@@ -433,6 +434,7 @@ fn parse_function<'a, 'src>(
 
         match *gettok!(tokens, tokprog + 1) {
             TokenType::Colon => (),
+            _ if argname == "self" => tokprog -= 2,
             _ => {
                 return Err(vec![(
                     ParserError::UnexpectedToken,
@@ -470,19 +472,19 @@ fn parse_function<'a, 'src>(
             tokprog += 3;
             parse_stmt_group(arena, gettokrange!(tokens, tokprog..))?
         }
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 3].place,
+            )])
+        }
     };
 
     tokprog += tokprog2;
 
     match *gettok!(tokens, tokprog) {
         TokenType::RightCurlyBracket => (),
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[tokprog + 4].place,
-            )])
-        }
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
     }
 
     let finalast = arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
@@ -944,9 +946,29 @@ fn parse_enum<'a, 'src>(
 
     let mut endedcorrectly = false;
     let mut fields = Vec::new();
+    let mut methods = Vec::new();
     while let Some(tok) = tokens.get(tokprog) {
         let fieldname = match tok.toktype {
             TokenType::Ident(s) => s,
+            TokenType::Keyword(s) if s == "fn" || s == "pub" => {
+                let fnc = if s == "pub"
+                    && match *gettok!(tokens, tokprog + 1) {
+                        TokenType::Keyword(n) if n == "fn" => true,
+                        _ => false,
+                    } {
+                    parse_function(arena, &tokens[tokprog + 1..], true)?
+                } else if s == "fn" {
+                    parse_function(arena, &tokens[tokprog..], false)?
+                } else {
+                    return Err(vec![(
+                        ParserError::UnexpectedToken,
+                        tokens[tokprog + 1].place,
+                    )]);
+                };
+                methods.push(fnc.0);
+                tokprog += fnc.1 + 1;
+                continue;
+            }
             TokenType::RightCurlyBracket => {
                 endedcorrectly = true;
                 break;
@@ -969,6 +991,7 @@ fn parse_enum<'a, 'src>(
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
+            TokenType::Keyword(s) if s == "pub" || s == "fn" => (),
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
         fields.push((fieldname, fieldval));
@@ -986,6 +1009,7 @@ fn parse_enum<'a, 'src>(
             enumname: enumname,
             enumtype: enumtype,
             fields: fields,
+            methods: methods,
             ispublic: ispublic,
         })),
         tokprog + 1,
@@ -2296,6 +2320,46 @@ mod tests {
                 returntype: None,
                 body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
                 ispublic: true,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_function_test7() {
+        let arena = Arena::new();
+
+        let tokens = lexer("fn fnc(self) {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                name: "fnc",
+                arguments: vec![("self", Type::Normal("self"))],
+                returntype: None,
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_function_test8() {
+        let arena = Arena::new();
+
+        let tokens = lexer("fn fnc(self*) {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                name: "fnc",
+                arguments: vec![("self", Type::Pointer(Box::new(Type::Normal("self"))))],
+                returntype: None,
+                body: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                ispublic: false,
             }))]
         );
     }
@@ -3707,6 +3771,7 @@ mod tests {
                     ("ON", None),
                     ("ERROR", Some(arena.alloc(Node::Expr(Expr::Number(2))))),
                 ],
+                methods: Vec::new(),
                 ispublic: false,
             }))]
         );
@@ -3726,6 +3791,38 @@ mod tests {
                 enumname: "State",
                 enumtype: Type::Normal("u64"),
                 fields: Vec::new(),
+                methods: Vec::new(),
+                ispublic: true,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_enum_test3() {
+        let tokens =
+            lexer("pub enum State:u64 {pub fn is_working(self) -> bool {return true;} }").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Enum {
+                enumname: "State",
+                enumtype: Type::Normal("u64"),
+                fields: Vec::new(),
+                methods: vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                    name: "is_working",
+                    arguments: vec![("self", Type::Normal("self"))],
+                    returntype: Some(Type::Normal("bool")),
+                    body: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
+                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
+                            arena.alloc(Node::Expr(Expr::Ident("true")))
+                        ))))
+                    ))]))),
+                    ispublic: true,
+                }))],
                 ispublic: true,
             }))]
         );

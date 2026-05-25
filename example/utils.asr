@@ -2,11 +2,25 @@ pub enum State : i32 {
     OFF = 0,
     ON = 1,
     ERROR = 2
+
+    // Enum Method: Pure logic based on the enum variant
+    pub fn is_operational(self) -> bool {
+        return match (self) {
+            State.ON  => true,
+            _         => false
+        };
+    }
 }
 
 pub struct Point {
     pub x: i32;
     pub y: i32;
+
+    // Struct Method: Mutates the internal state via a pointer
+    pub fn shift_x(self*, amount: i32) {
+        // self is a pointer, so we use ->
+        self->x = self->x + amount;
+    }
 
     pub operator +(other: Point) -> Point {
         return Point { x: self.x + other.x, y: self.y + other.y };
@@ -14,6 +28,6 @@ pub struct Point {
 }
 
 pub fn get_initial_state(active: bool) -> State? {
-    if (active) return State.ON;
+    if (active) { return State.ON; }
     return null;
 }
