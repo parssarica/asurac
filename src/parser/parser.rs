@@ -1947,7 +1947,7 @@ fn parse_expr<'a, 'src>(
 
         let prec = operator_precedence(tok_str);
 
-        if prec <= min_bp {
+        if prec <= min_bp && !is_right_associative(&tok_str) {
             break;
         }
 
@@ -2012,15 +2012,7 @@ fn parse_expr<'a, 'src>(
                 _ => unreachable!(),
             }
         } else {
-            (right, tok_prog) = parse_expr(
-                arena,
-                &tokens[i..],
-                if is_right_associative(&tok_str) {
-                    prec - 1
-                } else {
-                    prec
-                },
-            )?;
+            (right, tok_prog) = parse_expr(arena, &tokens[i..], prec)?;
 
             arena.alloc(Node::Expr(Expr::Binary {
                 op: op_str,
@@ -2303,6 +2295,36 @@ mod tests {
                     op: Cow::Borrowed("+"),
                     left: arena.alloc(Node::Expr(Expr::Number(1))),
                     right: arena.alloc(Node::Expr(Expr::Number(2))),
+                })),
+            })),
+        );
+    }
+
+    #[test]
+    fn parse_expr_test11() {
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = lexer("a = s = u = r = a").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: Cow::Borrowed("="),
+                left: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                right: arena.alloc(Node::Expr(Expr::Binary {
+                    op: Cow::Borrowed("="),
+                    left: arena.alloc(Node::Expr(Expr::Ident("s"))),
+                    right: arena.alloc(Node::Expr(Expr::Binary {
+                        op: Cow::Borrowed("="),
+                        left: arena.alloc(Node::Expr(Expr::Ident("u"))),
+                        right: arena.alloc(Node::Expr(Expr::Binary {
+                            op: Cow::Borrowed("="),
+                            left: arena.alloc(Node::Expr(Expr::Ident("r"))),
+                            right: arena.alloc(Node::Expr(Expr::Ident("a"))),
+                        }))
+                    })),
                 })),
             })),
         );
