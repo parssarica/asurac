@@ -182,6 +182,7 @@ pub enum Expr<'a, 'src> {
     Free(&'a Node<'a, 'src>),
     Yield(&'a Node<'a, 'src>),
     Continue,
+    Break,
 }
 
 #[derive(Debug, PartialEq)]
@@ -1894,6 +1895,7 @@ fn parse_expr<'a, 'src>(
             expr
         }
         TokenType::Keyword(s) if *s == "continue" => arena.alloc(Node::Expr(Expr::Continue)),
+        TokenType::Keyword(s) if *s == "break" => arena.alloc(Node::Expr(Expr::Break)),
         TokenType::Operator(s) if *s == "++" => {
             let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
@@ -4131,6 +4133,22 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(
                 arena.alloc(Node::Expr(Expr::Continue))
+            )))]
+        );
+    }
+
+    #[test]
+    fn parse_break_test() {
+        let tokens = lexer("break;").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(
+                arena.alloc(Node::Expr(Expr::Break))
             )))]
         );
     }
