@@ -92,6 +92,7 @@ pub enum Stmt<'a, 'src> {
         name: &'src str,
         fields: Vec<(&'src str, Type<'a, 'src>, bool)>,
         methods: Vec<&'a Node<'a, 'src>>,
+        overloads: Vec<&'a Node<'a, 'src>>,
         ispublic: bool,
     },
     Defer(&'a Node<'a, 'src>),
@@ -102,6 +103,15 @@ pub enum Stmt<'a, 'src> {
         enumtype: Type<'a, 'src>,
         fields: Vec<(&'src str, Option<&'a Node<'a, 'src>>)>,
         methods: Vec<&'a Node<'a, 'src>>,
+        ispublic: bool,
+    },
+    Overload {
+        op: &'src str,
+        selfarg: Type<'a, 'src>,
+        othername: &'src str,
+        othertype: Type<'a, 'src>,
+        returntype: Type<'a, 'src>,
+        block: &'a Node<'a, 'src>,
         ispublic: bool,
     },
 }
@@ -791,6 +801,92 @@ fn parse_foreach<'a, 'src>(
     Ok((finalast, tokprog + tokprog_iter + 7))
 }
 
+fn parse_overload<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+    ispublic: bool,
+) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let op = match tokens[0].toktype {
+        TokenType::Operator(op) => op,
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
+    };
+
+    match *gettok!(tokens, 1) {
+        TokenType::LeftParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+    }
+
+    let (selfarg, mut tokprog) = parse_type(arena, gettokrange!(tokens, 2..))?;
+    tokprog += 2;
+
+    match *gettok!(tokens, tokprog) {
+        TokenType::Comma => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+    }
+
+    let othername = match *gettok!(tokens, tokprog + 1) {
+        TokenType::Ident(s) => s,
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 1].place,
+            )])
+        }
+    };
+
+    match *gettok!(tokens, tokprog + 2) {
+        TokenType::Colon => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 2].place,
+            )])
+        }
+    }
+
+    let (othertype, othertokprog) = parse_type(arena, gettokrange!(tokens, tokprog + 3..))?;
+    tokprog += othertokprog + 3;
+
+    match *gettok!(tokens, tokprog) {
+        TokenType::RightParenthesis => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+    }
+
+    match *gettok!(tokens, tokprog + 1) {
+        TokenType::Arrow => (),
+        _ => {
+            return Err(vec![(
+                ParserError::UnexpectedToken,
+                tokens[tokprog + 1].place,
+            )])
+        }
+    }
+
+    let (returntype, rtytokprog) = parse_type(arena, gettokrange!(tokens, tokprog + 2..))?;
+    tokprog += rtytokprog + 2;
+
+    match *gettok!(tokens, tokprog) {
+        TokenType::LeftCurlyBracket => (),
+        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+    }
+
+    let (block, blocktokprog) = parse_expr(arena, gettokrange!(tokens, tokprog..), 0)?;
+    tokprog += blocktokprog;
+
+    Ok((
+        arena.alloc(Node::Stmt(Stmt::Overload {
+            op: op,
+            selfarg: selfarg,
+            othername: othername,
+            othertype: othertype,
+            returntype: returntype,
+            block: block,
+            ispublic: ispublic,
+        })),
+        tokprog + 1,
+    ))
+}
+
 fn parse_struct<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -803,6 +899,7 @@ fn parse_struct<'a, 'src>(
     };
     let mut fields: Vec<(&'src str, Type, bool)> = Vec::new();
     let mut methods: Vec<&'a Node<'a, 'src>> = Vec::new();
+    let mut overloads: Vec<&'a Node<'a, 'src>> = Vec::new();
 
     match *gettok!(tokens, 2) {
         TokenType::LeftCurlyBracket => (),
@@ -827,6 +924,12 @@ fn parse_struct<'a, 'src>(
                 let fnc = parse_function(arena, &tokens[tokprog..], is_public)?;
                 tokprog += fnc.1;
                 methods.push(fnc.0);
+                continue;
+            }
+            TokenType::Keyword(s) if s == "operator" => {
+                let fnc = parse_overload(arena, gettokrange!(tokens, tokprog + 1..), is_public)?;
+                tokprog += fnc.1;
+                overloads.push(fnc.0);
                 continue;
             }
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
@@ -865,6 +968,7 @@ fn parse_struct<'a, 'src>(
             name: structname,
             fields: fields,
             methods: methods,
+            overloads: overloads,
             ispublic: ispublic,
         })),
         tokprog,
@@ -2736,6 +2840,7 @@ mod tests {
                     ("c", Type::Normal("i32"), false)
                 ],
                 methods: Vec::new(),
+                overloads: Vec::new(),
                 ispublic: false,
             }))]
         );
@@ -2755,6 +2860,7 @@ mod tests {
                 name: "X",
                 fields: Vec::new(),
                 methods: Vec::new(),
+                overloads: Vec::new(),
                 ispublic: false,
             }))]
         );
@@ -2774,6 +2880,7 @@ mod tests {
                 name: "X",
                 fields: Vec::new(),
                 methods: Vec::new(),
+                overloads: Vec::new(),
                 ispublic: true,
             }))]
         );
@@ -2797,6 +2904,39 @@ mod tests {
                     arguments: vec![("self", Type::Pointer(Box::new(Type::Normal("self"))))],
                     returntype: None,
                     body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    ispublic: true,
+                }))],
+                overloads: Vec::new(),
+                ispublic: false,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_struct_test5() {
+        let arena = Arena::new();
+
+        let tokens = lexer("struct X {pub operator +(self, other: X) -> X {return X;}}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Struct {
+                name: "X",
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: vec![arena.alloc(Node::Stmt(Stmt::Overload {
+                    op: "+",
+                    selfarg: Type::Normal("self"),
+                    othername: "other",
+                    othertype: Type::Normal("X"),
+                    returntype: Type::Normal("X"),
+                    block: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
+                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
+                            arena.alloc(Node::Expr(Expr::Ident("X")))
+                        ))))
+                    ))]))),
                     ispublic: true,
                 }))],
                 ispublic: false,
