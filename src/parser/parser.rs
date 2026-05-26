@@ -96,8 +96,6 @@ pub enum Stmt<'a, 'src> {
         ispublic: bool,
     },
     Defer(&'a Node<'a, 'src>),
-    Free(&'a Node<'a, 'src>),
-    Yield(&'a Node<'a, 'src>),
     Enum {
         enumname: &'src str,
         enumtype: Type<'a, 'src>,
@@ -181,6 +179,8 @@ pub enum Expr<'a, 'src> {
         value: &'a Node<'a, 'src>,
         matches: Vec<(MatchType<'a, 'src>, &'a Node<'a, 'src>)>,
     },
+    Free(&'a Node<'a, 'src>),
+    Yield(&'a Node<'a, 'src>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1008,36 +1008,18 @@ fn parse_free<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (expr, mut exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
-    match tokens[exprtokprog + 1].toktype {
-        TokenType::Semicolon => exprtokprog += 1,
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[exprtokprog + 1].place,
-            )])
-        }
-    }
+    let (expr, exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
-    Ok((arena.alloc(Node::Stmt(Stmt::Free(expr))), exprtokprog + 1))
+    Ok((arena.alloc(Node::Expr(Expr::Free(expr))), exprtokprog))
 }
 
 fn parse_yield<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (expr, mut exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
-    match tokens[exprtokprog + 1].toktype {
-        TokenType::Semicolon => exprtokprog += 1,
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[exprtokprog + 1].place,
-            )])
-        }
-    }
+    let (expr, exprtokprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
 
-    Ok((arena.alloc(Node::Stmt(Stmt::Yield(expr))), exprtokprog + 1))
+    Ok((arena.alloc(Node::Expr(Expr::Yield(expr))), exprtokprog))
 }
 
 fn parse_stmt_group<'a, 'src>(
@@ -1201,8 +1183,6 @@ fn parse_stmt<'a, 'src>(
                 stmt
             }
             TokenType::Keyword(s) if s == "defer" => parse_defer(arena, &tokens[i..])?,
-            TokenType::Keyword(s) if s == "free" => parse_free(arena, &tokens[i..])?,
-            TokenType::Keyword(s) if s == "yield" => parse_yield(arena, &tokens[i..])?,
             TokenType::LeftCurlyBracket => {
                 let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
                 let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
@@ -1892,6 +1872,18 @@ fn parse_expr<'a, 'src>(
         }
         TokenType::Keyword(s) if *s == "match" => {
             let (expr, exprprog) = parse_match(arena, &tokens)?;
+            i += exprprog;
+
+            expr
+        }
+        TokenType::Keyword(s) if *s == "yield" => {
+            let (expr, exprprog) = parse_yield(arena, &tokens)?;
+            i += exprprog;
+
+            expr
+        }
+        TokenType::Keyword(s) if *s == "free" => {
+            let (expr, exprprog) = parse_free(arena, &tokens)?;
             i += exprprog;
 
             expr
@@ -3633,9 +3625,11 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::Free(
-                arena.alloc(Node::Expr(Expr::Ident("x")))
-            )))],
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Free(arena.alloc(Node::Expr(Expr::Ident("x"))))
+                )))))
+            ],
         );
     }
 
@@ -3793,9 +3787,11 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::Yield(
-                arena.alloc(Node::Expr(Expr::Number(314)))
-            )))],
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Yield(arena.alloc(Node::Expr(Expr::Number(314))))
+                )))))
+            ],
         );
     }
 
