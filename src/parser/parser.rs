@@ -103,6 +103,7 @@ pub enum Stmt<'a, 'src> {
         enumtype: Type<'a, 'src>,
         fields: Vec<(&'src str, Option<&'a Node<'a, 'src>>)>,
         methods: Vec<&'a Node<'a, 'src>>,
+        overloads: Vec<&'a Node<'a, 'src>>,
         ispublic: bool,
     },
     Overload {
@@ -1072,26 +1073,45 @@ fn parse_enum<'a, 'src>(
     let mut endedcorrectly = false;
     let mut fields = Vec::new();
     let mut methods = Vec::new();
+    let mut overloads = Vec::new();
     while let Some(tok) = tokens.get(tokprog) {
         let fieldname = match tok.toktype {
             TokenType::Ident(s) => s,
-            TokenType::Keyword(s) if s == "fn" || s == "pub" => {
-                let fnc = if s == "pub"
-                    && match *gettok!(tokens, tokprog + 1) {
-                        TokenType::Keyword(n) if n == "fn" => true,
-                        _ => false,
-                    } {
-                    parse_function(arena, &tokens[tokprog + 1..], true)?
-                } else if s == "fn" {
-                    parse_function(arena, &tokens[tokprog..], false)?
+            TokenType::Keyword(s) if s == "fn" || s == "operator" || s == "pub" => {
+                let is_public = if s == "pub"
+                    && (match *gettok!(tokens, tokprog + 1) {
+                        TokenType::Keyword(n) if n == "fn" || n == "operator" => {
+                            tokprog += 1;
+                            true
+                        }
+                        _ => {
+                            return Err(vec![(
+                                ParserError::UnexpectedToken,
+                                tokens[tokprog + 1].place,
+                            )])
+                        }
+                    }) {
+                    true
                 } else {
-                    return Err(vec![(
-                        ParserError::UnexpectedToken,
-                        tokens[tokprog + 1].place,
-                    )]);
+                    false
                 };
-                methods.push(fnc.0);
-                tokprog += fnc.1 + 1;
+                let n = match *gettok!(tokens, tokprog) {
+                    TokenType::Keyword(n) => n,
+                    _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+                };
+                tokprog += if n == "fn" {
+                    let fnc = parse_function(arena, &tokens[tokprog..], is_public)?;
+                    methods.push(fnc.0);
+                    fnc.1
+                } else if n == "operator" {
+                    let overload =
+                        parse_overload(arena, gettokrange!(tokens, tokprog + 1..), is_public)?;
+                    overloads.push(overload.0);
+                    overload.1
+                } else {
+                    return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]);
+                };
+
                 continue;
             }
             TokenType::RightCurlyBracket => {
@@ -1116,7 +1136,7 @@ fn parse_enum<'a, 'src>(
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
-            TokenType::Keyword(s) if s == "pub" || s == "fn" => (),
+            TokenType::Keyword(s) if s == "pub" || s == "fn" || s == "operator" => (),
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
         fields.push((fieldname, fieldval));
@@ -1135,6 +1155,7 @@ fn parse_enum<'a, 'src>(
             enumtype: enumtype,
             fields: fields,
             methods: methods,
+            overloads: overloads,
             ispublic: ispublic,
         })),
         tokprog + 1,
@@ -3981,6 +4002,7 @@ mod tests {
                     ("ERROR", Some(arena.alloc(Node::Expr(Expr::Number(2))))),
                 ],
                 methods: Vec::new(),
+                overloads: Vec::new(),
                 ispublic: false,
             }))]
         );
@@ -4001,6 +4023,7 @@ mod tests {
                 enumtype: Type::Normal("u64"),
                 fields: Vec::new(),
                 methods: Vec::new(),
+                overloads: Vec::new(),
                 ispublic: true,
             }))]
         );
@@ -4032,6 +4055,43 @@ mod tests {
                     ))]))),
                     ispublic: true,
                 }))],
+                overloads: Vec::new(),
+                ispublic: true,
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_enum_test4() {
+        let tokens = lexer(
+            "pub enum State:u64 {pub operator +(self, other: State) -> State {return self;} }",
+        )
+        .unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::Enum {
+                enumname: "State",
+                enumtype: Type::Normal("u64"),
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: vec![arena.alloc(Node::Stmt(Stmt::Overload {
+                    op: "+",
+                    selfarg: Type::Normal("self"),
+                    othername: "other",
+                    othertype: Type::Normal("State"),
+                    returntype: Type::Normal("State"),
+                    block: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
+                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
+                            arena.alloc(Node::Expr(Expr::Ident("self")))
+                        ))))
+                    ))]))),
+                    ispublic: true,
+                })),],
                 ispublic: true,
             }))]
         );
