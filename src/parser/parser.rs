@@ -217,6 +217,7 @@ pub enum ParserError {
     UnexpectedField,
     FieldUsedAgain,
     MissingField,
+    ExpectedSemicolon,
 }
 
 #[derive(Debug, PartialEq)]
@@ -1197,7 +1198,7 @@ fn parse_stmt<'a, 'src>(
                         TokenType::Semicolon => (),
                         _ => {
                             return Err(vec![(
-                                ParserError::UnexpectedToken,
+                                ParserError::ExpectedSemicolon,
                                 tokens[tokprog + i].place,
                             )])
                         }
@@ -1284,7 +1285,10 @@ fn is_postfix(s: &str) -> bool {
 
 fn expr_require_semicolon<'a, 'src>(s: &'a Node<'a, 'src>) -> bool {
     match s {
-        Node::Expr(Expr::If { .. }) | Node::Expr(Expr::Block(_)) => false,
+        Node::Expr(Expr::If { .. })
+        | Node::Expr(Expr::Block(_))
+        | Node::Expr(Expr::Match { .. })
+        | Node::Expr(Expr::Attempt { .. }) => false,
         _ => true,
     }
 }
@@ -1740,7 +1744,7 @@ fn parse_match<'a, 'src>(
             value: value,
             matches: matches,
         })),
-        tokprog,
+        tokprog - 2,
     ))
 }
 
@@ -3703,18 +3707,22 @@ mod tests {
 
         let arena = Arena::new();
 
-        let output = parse_expr(&arena, &tokens, 0);
+        let output = parse_stmt(&arena, &tokens);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Attempt {
-                value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
-                valuename: Some("val"),
-                valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-                isnull: true,
-                failname: None,
-                nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-            })),
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Attempt {
+                        value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
+                        valuename: Some("val"),
+                        valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                        isnull: true,
+                        failname: None,
+                        nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    }
+                )))))
+            ],
         );
     }
 
@@ -3730,18 +3738,22 @@ mod tests {
 
         let arena = Arena::new();
 
-        let output = parse_expr(&arena, &tokens, 0);
+        let output = parse_stmt(&arena, &tokens);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Attempt {
-                value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
-                valuename: Some("val"),
-                valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-                isnull: false,
-                failname: Some("e"),
-                nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-            })),
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Attempt {
+                        value: arena.alloc(Node::Expr(Expr::Ident("maybeval"))),
+                        valuename: Some("val"),
+                        valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                        isnull: false,
+                        failname: Some("e"),
+                        nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    }
+                )))))
+            ],
         );
     }
 
@@ -3879,27 +3891,31 @@ mod tests {
 
         let arena = Arena::new();
 
-        let output = parse_expr(&arena, &tokens, 0);
+        let output = parse_stmt(&arena, &tokens);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Match {
-                value: arena.alloc(Node::Expr(Expr::Ident("x"))),
-                matches: vec![
-                    (
-                        MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(1)))),
-                        arena.alloc(Node::Expr(Expr::Ident("val")))
-                    ),
-                    (
-                        MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(2)))),
-                        arena.alloc(Node::Expr(Expr::Ident("val2")))
-                    ),
-                    (
-                        MatchType::AnyMatch,
-                        arena.alloc(Node::Expr(Expr::Ident("val3")))
-                    ),
-                ],
-            }))
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Match {
+                        value: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                        matches: vec![
+                            (
+                                MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(1)))),
+                                arena.alloc(Node::Expr(Expr::Ident("val")))
+                            ),
+                            (
+                                MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(2)))),
+                                arena.alloc(Node::Expr(Expr::Ident("val2")))
+                            ),
+                            (
+                                MatchType::AnyMatch,
+                                arena.alloc(Node::Expr(Expr::Ident("val3")))
+                            ),
+                        ],
+                    }
+                )))))
+            ]
         );
     }
 
@@ -3909,35 +3925,39 @@ mod tests {
 
         let arena = Arena::new();
 
-        let output = parse_expr(&arena, &tokens, 0);
+        let output = parse_stmt(&arena, &tokens);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Match {
-                value: arena.alloc(Node::Expr(Expr::Ident("x"))),
-                matches: vec![
-                    (
-                        MatchType::RangeMatch {
-                            begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
-                            end: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
-                            inclusive: false,
-                        },
-                        arena.alloc(Node::Expr(Expr::Ident("val")))
-                    ),
-                    (
-                        MatchType::RangeMatch {
-                            begin: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
-                            end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
-                            inclusive: true,
-                        },
-                        arena.alloc(Node::Expr(Expr::Ident("val2")))
-                    ),
-                    (
-                        MatchType::AnyMatch,
-                        arena.alloc(Node::Expr(Expr::Ident("val3")))
-                    ),
-                ],
-            }))
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Match {
+                        value: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                        matches: vec![
+                            (
+                                MatchType::RangeMatch {
+                                    begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
+                                    end: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
+                                    inclusive: false,
+                                },
+                                arena.alloc(Node::Expr(Expr::Ident("val")))
+                            ),
+                            (
+                                MatchType::RangeMatch {
+                                    begin: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
+                                    end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
+                                    inclusive: true,
+                                },
+                                arena.alloc(Node::Expr(Expr::Ident("val2")))
+                            ),
+                            (
+                                MatchType::AnyMatch,
+                                arena.alloc(Node::Expr(Expr::Ident("val3")))
+                            ),
+                        ],
+                    }
+                )))))
+            ]
         );
     }
 
@@ -3947,35 +3967,39 @@ mod tests {
 
         let arena = Arena::new();
 
-        let output = parse_expr(&arena, &tokens, 0);
+        let output = parse_stmt(&arena, &tokens);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Match {
-                value: arena.alloc(Node::Expr(Expr::Ident("x"))),
-                matches: vec![
-                    (
-                        MatchType::RangeMatch {
-                            begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
-                            end: None,
-                            inclusive: false,
-                        },
-                        arena.alloc(Node::Expr(Expr::Ident("val")))
-                    ),
-                    (
-                        MatchType::RangeMatch {
-                            begin: None,
-                            end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
-                            inclusive: false,
-                        },
-                        arena.alloc(Node::Expr(Expr::Ident("val2")))
-                    ),
-                    (
-                        MatchType::AnyMatch,
-                        arena.alloc(Node::Expr(Expr::Ident("val3")))
-                    ),
-                ],
-            }))
+            vec![
+                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
+                    Expr::Match {
+                        value: arena.alloc(Node::Expr(Expr::Ident("x"))),
+                        matches: vec![
+                            (
+                                MatchType::RangeMatch {
+                                    begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
+                                    end: None,
+                                    inclusive: false,
+                                },
+                                arena.alloc(Node::Expr(Expr::Ident("val")))
+                            ),
+                            (
+                                MatchType::RangeMatch {
+                                    begin: None,
+                                    end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
+                                    inclusive: false,
+                                },
+                                arena.alloc(Node::Expr(Expr::Ident("val2")))
+                            ),
+                            (
+                                MatchType::AnyMatch,
+                                arena.alloc(Node::Expr(Expr::Ident("val3")))
+                            ),
+                        ],
+                    }
+                )))))
+            ]
         );
     }
 

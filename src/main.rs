@@ -65,6 +65,9 @@ fn main() {
                 parser::parser::ParserError::MissingField => {
                     println!("Missing Field found at line {}.", e.1.beginline)
                 }
+                parser::parser::ParserError::ExpectedSemicolon => {
+                    println!("Expected Semicolon at line {}.", e.1.beginline)
+                }
             },
         });
         std::process::exit(1);
