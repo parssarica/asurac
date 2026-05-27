@@ -988,8 +988,8 @@ mod tests {
                         begincol: Some(11),
                         endline: None,
                         endcol: None,
-                    }
-                }
+                    },
+                },
             ]
         );
     }
