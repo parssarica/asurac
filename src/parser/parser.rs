@@ -1783,7 +1783,7 @@ fn parse_match<'a, 'src>(
             value: value,
             matches: matches,
         })),
-        tokprog - 2,
+        tokprog,
     ))
 }
 
