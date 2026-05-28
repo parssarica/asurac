@@ -37,6 +37,7 @@ pub enum LexerError {
     UnclosedStringLiteral,
     InvalidEscape,
     InvalidHexCode,
+    NonUTF8Character,
 }
 
 impl<'src> Token<'src> {
@@ -66,25 +67,29 @@ impl<'src> Token<'src> {
     }
 }
 
-fn is_ident(line: &str) -> bool {
+fn is_ident(line: &[u8]) -> bool {
     if line.len() < 1 {
         return false;
     }
 
-    let first_char = line.chars().nth(0).unwrap();
-    if !((first_char >= 'A' && first_char <= 'Z')
-        || (first_char >= 'a' && first_char <= 'z')
-        || (first_char == '_'))
+    let first_char = line[0];
+    if !((first_char >= b'A' && first_char <= b'Z')
+        || (first_char >= b'a' && first_char <= b'z')
+        || (first_char == b'_'))
     {
         return false;
     }
 
-    line.chars().all(|x: char| {
-        (x >= '0' && x <= '9') || (x >= 'A' && x <= 'Z') || (x >= 'a' && x <= 'z') || (x == '_')
-    })
+    if line.len() < 2 {
+        return true;
+    }
+
+    (&line[1..])
+        .iter()
+        .all(|x: &u8| x.is_ascii_alphanumeric() || *x == b'_')
 }
 
-fn parse_ident<'src>(file: &'src str, token: &mut TokenType<'src>) -> usize {
+fn parse_ident<'src>(file: &'src [u8], token: &mut TokenType<'src>) -> usize {
     let mut i = 0;
 
     loop {
@@ -99,12 +104,12 @@ fn parse_ident<'src>(file: &'src str, token: &mut TokenType<'src>) -> usize {
         i += 1;
     }
 
-    *token = TokenType::Ident(&file[..i]);
+    *token = TokenType::Ident(str::from_utf8(&file[..i]).unwrap());
 
     i
 }
 
-fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
+fn parse_number(file: &[u8], token: &mut TokenType) -> Option<usize> {
     let mut end = 0;
     let mut i = 0;
     let mut base = 10;
@@ -117,9 +122,9 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
             break;
         }
 
-        let c = file.chars().nth(i).unwrap();
+        let c = file[i];
 
-        if c == '_' {
+        if c == b'_' {
             underscore_seen = true;
             end += 1;
             i += 1;
@@ -129,23 +134,23 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
         end += 1;
 
         if (!c.is_ascii_digit() && !(base == 16 && c.is_ascii_hexdigit()))
-            && !(i == 1 && (c == 'b' || c == 'x' || c == 'o'))
+            && !(i == 1 && (c == b'b' || c == b'x' || c == b'o'))
         {
             end -= 1;
             break;
         }
 
-        if i == 1 && (c == 'b' || c == 'x' || c == 'o') {
-            if file.chars().nth(i - 1).unwrap() != '0' {
+        if i == 1 && (c == b'b' || c == b'x' || c == b'o') {
+            if file[i - 1] != b'0' {
                 return None;
             }
 
             begin = 2;
 
             base = match c {
-                'b' => 2,
-                'o' => 8,
-                'x' => 16,
+                b'b' => 2,
+                b'o' => 8,
+                b'x' => 16,
                 _ => unreachable!(),
             };
         }
@@ -154,9 +159,9 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
     }
 
     s = if !underscore_seen {
-        Cow::Borrowed(&file[begin..end])
+        Cow::Borrowed(str::from_utf8(&file[begin..end]).unwrap())
     } else {
-        Cow::Owned((&file[begin..end]).replace("_", ""))
+        Cow::Owned((str::from_utf8(&file[begin..end]).unwrap()).replace("_", ""))
     };
 
     *token = TokenType::Number(u64::from_str_radix(&s, base).ok()?);
@@ -165,14 +170,14 @@ fn parse_number(file: &str, token: &mut TokenType) -> Option<usize> {
 }
 
 fn parse_operator<'src>(
-    file: &'src str,
+    file: &'src [u8],
     token: &mut TokenType<'src>,
-    operators: &[&str],
+    operators: &[&[u8]],
 ) -> Option<usize> {
     let mut end = 0;
     let mut i = 0;
     let mut true_seen = false;
-    let max_len = operators.iter().map(|s| s.len()).max()?;
+    let max_len = 3;
 
     loop {
         if i >= file.len() {
@@ -190,11 +195,13 @@ fn parse_operator<'src>(
             return None;
         }
 
-        if !true_seen && operators.contains(&&file[..end]) {
+        let contained = operators.contains(&&file[..end]);
+
+        if !true_seen && contained {
             true_seen = true;
         }
 
-        if true_seen && !operators.contains(&&file[..end]) {
+        if true_seen && !contained {
             end -= 1;
             break;
         }
@@ -202,27 +209,27 @@ fn parse_operator<'src>(
         i += 1;
     }
 
-    *token = TokenType::Operator(&file[..end]);
+    *token = TokenType::Operator(str::from_utf8(&file[..end]).unwrap());
 
     Some(i)
 }
 
-pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError, CodePlace)>> {
+pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
         "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield", "while", "pub",
         "attempt", "match", "enum", "operator", "continue", "break",
     ];
-    let operators = [
-        "->", "?", "+", "-", "*", "/", "=>", "!", "=", "==", "!=", "&&", "||", "<", ">", "<=",
-        ">=", "<<", ">>", "&", "|", "~", "^", "%", "+=", "-=", "*=", "/=", "&=", "|=", "<<=",
-        ">>=", "%=", "~=", "^=", "++", "--",
+    let operators: [&[u8]; _] = [
+        b"->", b"?", b"+", b"-", b"*", b"/", b"=>", b"!", b"=", b"==", b"!=", b"&&", b"||", b"<",
+        b">", b"<=", b">=", b"<<", b">>", b"&", b"|", b"~", b"^", b"%", b"+=", b"-=", b"*=", b"/=",
+        b"&=", b"|=", b"<<=", b">>=", b"%=", b"~=", b"^=", b"++", b"--",
     ];
-    let whitespace = [' ', '\t', '\r', '\n'];
+    let whitespace = [b' ', b'\t', b'\r', b'\n'];
     let mut i: usize = 0;
     let mut tokens = Vec::new();
     let mut place: CodePlace;
-    let mut line;
+    let mut line = 1;
     let mut token: TokenType;
     let mut strbuf: Option<Vec<u8>>;
     let mut strbegin;
@@ -231,16 +238,19 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
     let mut errors_occured;
     let mut j: usize = 1;
     let mut last_i: usize = 0;
+    let mut op_lookup = [false; 256];
+    for x in &operators {
+        op_lookup[x[0] as usize] = true;
+    }
 
     'main: while i < file.len() {
-        if i > 0 && file.chars().nth(i - 1).unwrap_or('\x00') == '\n' {
+        if i > 0 && *file.get(i - 1).unwrap_or(&b'\x00') == b'\n' {
             j = 0;
         }
 
         j += i - last_i;
         last_i = i;
 
-        line = file[..i].chars().filter(|&x| x == '\n').count() + 1;
         place = CodePlace {
             beginline: line,
             begincol: Some(j),
@@ -251,32 +261,33 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
         token = TokenType::Undefined;
         errors_occured = false;
 
-        if file.chars().nth(i).unwrap() == '/'
-            && i + 1 < file.len()
-            && file.chars().nth(i + 1).unwrap() == '/'
-        {
+        if file[i] == b'/' && i + 1 < file.len() && file[i + 1] == b'/' {
             i += 2;
-            while i < file.len() && file.chars().nth(i).unwrap() != '\n' {
+            while i < file.len() && file[i] != b'\n' {
                 i += 1;
             }
+            line += 1;
             continue;
-        } else if file.chars().nth(i).unwrap() == '"' {
+        } else if file[i] == b'\"' {
             i += 1;
             strbegin = i;
             strbuf = None;
-            while file.chars().nth(i).unwrap_or_else(|| {
+            while *file.get(i).unwrap_or_else(|| {
                 errors.push((LexerError::UnclosedStringLiteral, place));
                 i += 1;
                 errors_occured = true;
-                '"'
-            }) != '"'
+                &b'"'
+            }) != b'"'
             {
-                strchar = file.chars().nth(i).unwrap();
+                strchar = file[i].try_into().unwrap_or_else(|_| {
+                    errors.push((LexerError::NonUTF8Character, place));
+                    '\x00'
+                });
                 if strchar == '\\' {
                     let s = match strbuf {
                         Some(_) => strbuf.as_mut().unwrap(),
                         None => {
-                            strbuf = Some(file[strbegin..i].as_bytes().to_vec());
+                            strbuf = Some(file[strbegin..i].to_vec());
                             strbuf.as_mut().unwrap()
                         }
                     };
@@ -288,35 +299,35 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
 
                     i += 1;
 
-                    let nextch = file.chars().nth(i).unwrap();
+                    let nextch = file[i];
 
                     s.push(match nextch {
-                        'a' => 0x07,
-                        'b' => 0x08,
-                        'f' => 0x0C,
-                        'n' => 0x0A,
-                        'r' => 0x0D,
-                        't' => 0x09,
-                        'v' => 0x0B,
-                        '0' => 0x00,
-                        '1' => 0x01,
-                        '2' => 0x02,
-                        '3' => 0x03,
-                        '4' => 0x04,
-                        '5' => 0x05,
-                        '6' => 0x06,
-                        '7' => 0x07,
-                        '\\' => 0x5C,
-                        'x' => {
-                            let mut ch = file.chars().nth(i + 1).unwrap();
+                        b'a' => 0x07,
+                        b'b' => 0x08,
+                        b'f' => 0x0C,
+                        b'n' => 0x0A,
+                        b'r' => 0x0D,
+                        b't' => 0x09,
+                        b'v' => 0x0B,
+                        b'0' => 0x00,
+                        b'1' => 0x01,
+                        b'2' => 0x02,
+                        b'3' => 0x03,
+                        b'4' => 0x04,
+                        b'5' => 0x05,
+                        b'6' => 0x06,
+                        b'7' => 0x07,
+                        b'\\' => 0x5C,
+                        b'x' => {
+                            let mut ch = file[i + 1];
                             let old_i = i;
 
-                            while (ch >= '0' && ch <= '9')
-                                || (ch >= 'A' && ch <= 'F')
-                                || (ch >= 'a' && ch <= 'f')
+                            while (ch >= b'0' && ch <= b'9')
+                                || (ch >= b'A' && ch <= b'F')
+                                || (ch >= b'a' && ch <= b'f')
                             {
                                 i += 1;
-                                ch = file.chars().nth(i + 1).unwrap();
+                                ch = file[i + 1];
                             }
 
                             if old_i == i {
@@ -325,7 +336,10 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                                 continue 'main;
                             }
 
-                            let res = u8::from_str_radix(&file[old_i + 1..i + 1], 16);
+                            let res = u8::from_str_radix(
+                                str::from_utf8(&file[old_i + 1..i + 1]).unwrap(),
+                                16,
+                            );
 
                             if res.is_err() {
                                 errors.push((LexerError::InvalidHexCode, place));
@@ -343,7 +357,12 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                     });
                 } else {
                     match strbuf {
-                        Some(ref mut x) => x.push(strchar as u8),
+                        Some(ref mut x) => {
+                            if x == b"\n" {
+                                line += 1
+                            }
+                            x.push(strchar as u8)
+                        }
                         None => (),
                     }
                 }
@@ -357,19 +376,26 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
             i += 1;
             token = TokenType::StrLiteral(match strbuf {
                 Some(x) => Cow::Owned(x),
-                None => Cow::Borrowed(&file[strbegin..i - 1].as_bytes()),
+                None => Cow::Borrowed(&file[strbegin..i - 1]),
             });
         } else {
-            match file.chars().nth(i).unwrap() {
-                'a'..='z' | 'A'..='Z' => {
+            match file[i] {
+                _ if whitespace.contains(&file[i]) => {
+                    if file[i] == b'\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                    continue;
+                }
+                b'a'..=b'z' | b'A'..=b'Z' => {
                     i += parse_ident(&file[i..], &mut token);
                 }
-                '0'..='9' => {
+                b'0'..=b'9' => {
                     i += parse_number(&file[i..], &mut token).unwrap_or_else(|| {
                         errors.push((LexerError::InvalidToken, place));
                         errors_occured = true;
                         (&file[i..])
-                            .chars()
+                            .iter()
                             .position(|x| whitespace.contains(&x))
                             .unwrap_or(1)
                     });
@@ -378,63 +404,60 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                         continue 'main;
                     }
                 }
-                ':' => {
+                b':' => {
                     token = TokenType::Colon;
                     i += 1;
                 }
-                ';' => {
+                b';' => {
                     token = TokenType::Semicolon;
                     i += 1;
                 }
-                '(' => {
+                b'(' => {
                     token = TokenType::LeftParenthesis;
                     i += 1;
                 }
-                ')' => {
+                b')' => {
                     token = TokenType::RightParenthesis;
                     i += 1;
                 }
-                '[' => {
+                b'[' => {
                     token = TokenType::LeftSquareBracket;
                     i += 1;
                 }
-                ']' => {
+                b']' => {
                     token = TokenType::RightSquareBracket;
                     i += 1;
                 }
-                '{' => {
+                b'{' => {
                     token = TokenType::LeftCurlyBracket;
                     i += 1;
                 }
-                '}' => {
+                b'}' => {
                     token = TokenType::RightCurlyBracket;
                     i += 1;
                 }
-                ',' => {
+                b',' => {
                     token = TokenType::Comma;
                     i += 1;
                 }
-                '.' if file.chars().nth(i + 1).unwrap_or('\x00') == '.' => {
+                b'.' if file.len() > i + 1 && file[i + 1] == b'.' => {
                     token = TokenType::DotDot;
                     i += 2;
                 }
-                '.' => {
+                b'.' => {
                     token = TokenType::Dot;
                     i += 1;
                 }
-                '_' => {
+                b'_' => {
                     token = TokenType::Underscore;
                     i += 1;
                 }
-                _ if operators
-                    .iter()
-                    .any(|x| x.chars().nth(0).unwrap() == file.chars().nth(i).unwrap()) =>
-                {
+                _ if op_lookup[file[i] as usize] => {
                     i += parse_operator(&file[i..], &mut token, &operators).unwrap_or_else(|| {
                         errors.push((LexerError::InvalidToken, place));
                         errors_occured = true;
                         (&file[i..])
-                            .chars()
+                            .iter()
                             .position(|x| whitespace.contains(&x))
                             .unwrap_or(1)
                     });
@@ -442,10 +465,6 @@ pub fn lexer<'src>(file: &'src str) -> Result<Vec<Token<'src>>, Vec<(LexerError,
                     if errors_occured {
                         continue 'main;
                     }
-                }
-                _ if whitespace.contains(&file.chars().nth(i).unwrap()) => {
-                    i += 1;
-                    continue;
                 }
                 _ => {
                     errors.push((LexerError::InvalidToken, place));
@@ -504,7 +523,7 @@ mod tests {
 
     #[test]
     fn is_ident_test1() {
-        let txt = "";
+        let txt = b"";
 
         let word = is_ident(txt);
 
@@ -513,7 +532,7 @@ mod tests {
 
     #[test]
     fn is_ident_test2() {
-        let txt = "print";
+        let txt = b"print";
 
         let word = is_ident(txt);
 
@@ -522,7 +541,7 @@ mod tests {
 
     #[test]
     fn is_ident_test3() {
-        let txt = "print314";
+        let txt = b"print314";
 
         let word = is_ident(txt);
 
@@ -531,7 +550,7 @@ mod tests {
 
     #[test]
     fn is_ident_test4() {
-        let txt = "314print";
+        let txt = b"314print";
 
         let word = is_ident(txt);
 
@@ -540,7 +559,7 @@ mod tests {
 
     #[test]
     fn lexer_test1() {
-        let txt = "const variable: u32 = 314;";
+        let txt = b"const variable: u32 = 314;";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -617,7 +636,7 @@ mod tests {
 
     #[test]
     fn lexer_test2() {
-        let txt = "const @";
+        let txt = b"const @";
         let tokens = lexer(txt);
 
         assert!(tokens.is_err(), "Lexer didn't fail.");
@@ -638,7 +657,7 @@ mod tests {
 
     #[test]
     fn lexer_test3() {
-        let txt = "const x = \"abc";
+        let txt = b"const x = \"abc";
         let tokens = lexer(txt);
 
         assert!(tokens.is_err(), "Lexer didn't fail.");
@@ -659,7 +678,7 @@ mod tests {
 
     #[test]
     fn lexer_test4() {
-        let txt = "x = \"abc\";";
+        let txt = b"x = \"abc\";";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -709,7 +728,7 @@ mod tests {
 
     #[test]
     fn lexer_test5() {
-        let txt = "\"abc\\n\"";
+        let txt = b"\"abc\\n\"";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -730,7 +749,7 @@ mod tests {
 
     #[test]
     fn lexer_test6() {
-        let txt = "\"";
+        let txt = b"\"";
         let tokens = lexer(txt);
 
         assert!(tokens.is_err(), "Lexer didn't fail.");
@@ -751,7 +770,7 @@ mod tests {
 
     #[test]
     fn lexer_test7() {
-        let txt = "pri ntf";
+        let txt = b"pri ntf";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -783,7 +802,7 @@ mod tests {
 
     #[test]
     fn lexer_test8() {
-        let txt = "\"\\a \\b \\f \\n \\r \\t \\v \\0 \\1 \\2 \\3 \\4 \\5 \\6 \\7 \\\\ \\x1b\"";
+        let txt = b"\"\\a \\b \\f \\n \\r \\t \\v \\0 \\1 \\2 \\3 \\4 \\5 \\6 \\7 \\\\ \\x1b\"";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -806,7 +825,7 @@ mod tests {
 
     #[test]
     fn lexer_test9() {
-        let txt = "123 + 456";
+        let txt = b"123 + 456";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -847,7 +866,7 @@ mod tests {
 
     #[test]
     fn lexer_test10() {
-        let txt = "!maybe_val";
+        let txt = b"!maybe_val";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -879,7 +898,7 @@ mod tests {
 
     #[test]
     fn lexer_test11() {
-        let txt = "0b100111010 0xDEADBEEF 0o472 314_159_265";
+        let txt = b"0b100111010 0xDEADBEEF 0o472 314_159_265";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -929,7 +948,7 @@ mod tests {
 
     #[test]
     fn lexer_test12() {
-        let txt = "// This is a comment";
+        let txt = b"// This is a comment";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -938,7 +957,7 @@ mod tests {
 
     #[test]
     fn lexer_test13() {
-        let txt = "-> => . _ ..";
+        let txt = b"-> => . _ ..";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");

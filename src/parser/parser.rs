@@ -2071,7 +2071,7 @@ mod tests {
 
     #[test]
     fn gettok_macro_test1() -> Result<(), Vec<(ParserError, CodePlace)>> {
-        let tokens = lexer("fnc(123, 456);").unwrap();
+        let tokens = lexer(b"fnc(123, 456);").unwrap();
 
         let tok = gettok!(tokens, 2);
 
@@ -2081,7 +2081,7 @@ mod tests {
 
     #[test]
     fn gettok_macro_test2() -> Result<(), Vec<(ParserError, CodePlace)>> {
-        let tokens = lexer("fnc(123, 456);").unwrap();
+        let tokens = lexer(b"fnc(123, 456);").unwrap();
 
         let tok = gettokrange!(tokens, 1..);
 
@@ -2091,7 +2091,7 @@ mod tests {
 
     #[test]
     fn gettok_macro_test3() -> Result<(), Vec<(ParserError, CodePlace)>> {
-        let tokens = lexer("fnc(123, 456);").unwrap();
+        let tokens = lexer(b"fnc(123, 456);").unwrap();
 
         let tok = gettokraw!(tokens, 2);
 
@@ -2112,7 +2112,7 @@ mod tests {
 
     #[test]
     fn gettok_macro_test4() -> Result<(), Vec<(ParserError, CodePlace)>> {
-        let tokens = lexer("fnc(123, 456);").unwrap();
+        let tokens = lexer(b"fnc(123, 456);").unwrap();
 
         let tok = gettokerr!(tokens, 2, ParserError::UnexpectedToken);
 
@@ -2124,7 +2124,7 @@ mod tests {
     fn parse_expr_test1() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("12 + 34").unwrap();
+        let tokens: Vec<Token> = lexer(b"12 + 34").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2142,7 +2142,7 @@ mod tests {
     fn parse_expr_test2() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("-12 + 34").unwrap();
+        let tokens: Vec<Token> = lexer(b"-12 + 34").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2163,7 +2163,7 @@ mod tests {
     fn parse_expr_test3() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("12 + -34").unwrap();
+        let tokens: Vec<Token> = lexer(b"12 + -34").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2184,7 +2184,7 @@ mod tests {
     fn parse_expr_test4() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("12 + 34 * 56").unwrap();
+        let tokens: Vec<Token> = lexer(b"12 + 34 * 56").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2206,7 +2206,7 @@ mod tests {
     fn parse_expr_test5() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("12 * (34 + 56)").unwrap();
+        let tokens: Vec<Token> = lexer(b"12 * (34 + 56)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2228,7 +2228,7 @@ mod tests {
     fn parse_expr_test6() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("(12 + 34) * (56 + 78)").unwrap();
+        let tokens: Vec<Token> = lexer(b"(12 + 34) * (56 + 78)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2254,7 +2254,7 @@ mod tests {
     fn parse_expr_test7() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("2 ** 3 ** 4").unwrap();
+        let tokens: Vec<Token> = lexer(b"2 ** 3 ** 4").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2276,7 +2276,7 @@ mod tests {
     fn parse_expr_test8() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("2 * 3 + 4 / 2").unwrap();
+        let tokens: Vec<Token> = lexer(b"2 * 3 + 4 / 2").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2302,7 +2302,7 @@ mod tests {
     fn parse_expr_test9() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("(1, 2, 3)").unwrap();
+        let tokens: Vec<Token> = lexer(b"(1, 2, 3)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2320,7 +2320,7 @@ mod tests {
     fn parse_expr_test10() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("-(1 + 2)").unwrap();
+        let tokens: Vec<Token> = lexer(b"-(1 + 2)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2341,7 +2341,7 @@ mod tests {
     fn parse_expr_test11() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("a = s = u = r = a").unwrap();
+        let tokens: Vec<Token> = lexer(b"a = s = u = r = a").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2371,7 +2371,7 @@ mod tests {
     fn parse_variable_test1() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("const x: i32 = 314;").unwrap();
+        let tokens: Vec<Token> = lexer(b"const x: i32 = 314;").unwrap();
 
         let output = parse_variable(&arena, &tokens, false);
 
@@ -2390,7 +2390,7 @@ mod tests {
     fn parse_variable_test2() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("pub mut x: i32 = 314;").unwrap();
+        let tokens: Vec<Token> = lexer(b"pub mut x: i32 = 314;").unwrap();
 
         let output = parse_variable(&arena, &tokens[1..], true);
 
@@ -2409,7 +2409,7 @@ mod tests {
     fn parse_group_test1() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer("{x = 314;}").unwrap();
+        let tokens: Vec<Token> = lexer(b"{x = 314;}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2433,7 +2433,7 @@ mod tests {
     fn parse_function_test1() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn main() {}").unwrap();
+        let tokens = lexer(b"fn main() {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2453,7 +2453,7 @@ mod tests {
     fn parse_function_test2() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn main() -> i32 {}").unwrap();
+        let tokens = lexer(b"fn main() -> i32 {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2473,7 +2473,7 @@ mod tests {
     fn parse_function_test3() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn main(x: i32) {}").unwrap();
+        let tokens = lexer(b"fn main(x: i32) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2493,7 +2493,7 @@ mod tests {
     fn parse_function_test4() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn main(x: i32) -> i32 {}").unwrap();
+        let tokens = lexer(b"fn main(x: i32) -> i32 {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2513,7 +2513,7 @@ mod tests {
     fn parse_function_test5() {
         let arena = Arena::new();
 
-        let tokens = lexer("pub fn main() {}").unwrap();
+        let tokens = lexer(b"pub fn main() {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2533,7 +2533,7 @@ mod tests {
     fn parse_function_test7() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn fnc(self) {}").unwrap();
+        let tokens = lexer(b"fn fnc(self) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2553,7 +2553,7 @@ mod tests {
     fn parse_function_test8() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn fnc(self*) {}").unwrap();
+        let tokens = lexer(b"fn fnc(self*) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2573,7 +2573,7 @@ mod tests {
     fn parse_function_test9() {
         let arena = Arena::new();
 
-        let tokens = lexer("fn main(x: i32, y: i32) {}").unwrap();
+        let tokens = lexer(b"fn main(x: i32, y: i32) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2593,7 +2593,7 @@ mod tests {
     fn parse_while_test1() {
         let arena = Arena::new();
 
-        let tokens = lexer("while(x < 10) {}").unwrap();
+        let tokens = lexer(b"while(x < 10) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2614,7 +2614,7 @@ mod tests {
     fn parse_for_test1() {
         let arena = Arena::new();
 
-        let tokens = lexer("for(i = 0; i < 10; i += 1;) {}").unwrap();
+        let tokens = lexer(b"for(i = 0; i < 10; i += 1;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2645,7 +2645,7 @@ mod tests {
     fn parse_for_test2() {
         let arena = Arena::new();
 
-        let tokens = lexer("for(;;;) {}").unwrap();
+        let tokens = lexer(b"for(;;;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2664,7 +2664,7 @@ mod tests {
     fn parse_for_test3() {
         let arena = Arena::new();
 
-        let tokens = lexer("for(i = 0;; i += 1;) {}").unwrap();
+        let tokens = lexer(b"for(i = 0;; i += 1;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2691,7 +2691,7 @@ mod tests {
     fn parse_for_test4() {
         let arena = Arena::new();
 
-        let tokens = lexer("for(;i < 10;;) {}").unwrap();
+        let tokens = lexer(b"for(;i < 10;;) {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2714,7 +2714,7 @@ mod tests {
     fn parse_foreach_test() {
         let arena = Arena::new();
 
-        let tokens = lexer("foreach(n: i32 in numbers) {}").unwrap();
+        let tokens = lexer(b"foreach(n: i32 in numbers) {}").unwrap();
 
         let output = parse_foreach(&arena, &tokens);
 
@@ -2733,7 +2733,7 @@ mod tests {
     fn parse_function_call_test1() {
         let arena = Arena::new();
 
-        let tokens = lexer("foo()").unwrap();
+        let tokens = lexer(b"foo()").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2750,7 +2750,7 @@ mod tests {
     fn parse_function_call_test2() {
         let arena = Arena::new();
 
-        let tokens = lexer("foo(123, 456)").unwrap();
+        let tokens = lexer(b"foo(123, 456)").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2770,7 +2770,7 @@ mod tests {
     fn parse_if_test1() {
         let arena = Arena::new();
 
-        let tokens = lexer("if (a > b) {}").unwrap();
+        let tokens = lexer(b"if (a > b) {}").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2792,7 +2792,7 @@ mod tests {
     fn parse_if_test2() {
         let arena = Arena::new();
 
-        let tokens = lexer("if (a > b) {fnc();}").unwrap();
+        let tokens = lexer(b"if (a > b) {fnc();}").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2819,7 +2819,7 @@ mod tests {
     fn parse_if_test3() {
         let arena = Arena::new();
 
-        let tokens = lexer("if (a > b) {} else {}").unwrap();
+        let tokens = lexer(b"if (a > b) {} else {}").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2841,7 +2841,7 @@ mod tests {
     fn parse_if_test4() {
         let arena = Arena::new();
 
-        let tokens = lexer("if (a > b) {} else if (a < b) {} else {}").unwrap();
+        let tokens = lexer(b"if (a > b) {} else if (a < b) {} else {}").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
@@ -2871,7 +2871,7 @@ mod tests {
     fn parse_if_test5() {
         let arena = Arena::new();
 
-        let tokens = lexer("const max: i32 = if (a > b) {return a;} else {return b;};").unwrap();
+        let tokens = lexer(b"const max: i32 = if (a > b) {return a;} else {return b;};").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2906,7 +2906,7 @@ mod tests {
     fn parse_struct_test1() {
         let arena = Arena::new();
 
-        let tokens = lexer("struct X {a: i32; pub b: i32; c: i32;}").unwrap();
+        let tokens = lexer(b"struct X {a: i32; pub b: i32; c: i32;}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2930,7 +2930,7 @@ mod tests {
     fn parse_struct_test2() {
         let arena = Arena::new();
 
-        let tokens = lexer("struct X {}").unwrap();
+        let tokens = lexer(b"struct X {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2950,7 +2950,7 @@ mod tests {
     fn parse_struct_test3() {
         let arena = Arena::new();
 
-        let tokens = lexer("pub struct X {}").unwrap();
+        let tokens = lexer(b"pub struct X {}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2970,7 +2970,7 @@ mod tests {
     fn parse_struct_test4() {
         let arena = Arena::new();
 
-        let tokens = lexer("struct X {pub fn shift_x(self*) {}}").unwrap();
+        let tokens = lexer(b"struct X {pub fn shift_x(self*) {}}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -2996,7 +2996,7 @@ mod tests {
     fn parse_struct_test5() {
         let arena = Arena::new();
 
-        let tokens = lexer("struct X {pub operator +(self, other: X) -> X {return X;}}").unwrap();
+        let tokens = lexer(b"struct X {pub operator +(self, other: X) -> X {return X;}}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -3026,7 +3026,7 @@ mod tests {
 
     #[test]
     fn parse_type_test1() {
-        let tokens = lexer("i32").unwrap();
+        let tokens = lexer(b"i32").unwrap();
 
         let arena = Arena::new();
 
@@ -3040,7 +3040,7 @@ mod tests {
 
     #[test]
     fn parse_type_test2() {
-        let tokens = lexer("vec<i32>").unwrap();
+        let tokens = lexer(b"vec<i32>").unwrap();
 
         let arena = Arena::new();
 
@@ -3057,7 +3057,7 @@ mod tests {
 
     #[test]
     fn parse_type_test3() {
-        let tokens = lexer("(i32, vec<i32>)").unwrap();
+        let tokens = lexer(b"(i32, vec<i32>)").unwrap();
 
         let arena = Arena::new();
 
@@ -3077,7 +3077,7 @@ mod tests {
 
     #[test]
     fn parse_type_test4() {
-        let tokens = lexer("()").unwrap();
+        let tokens = lexer(b"()").unwrap();
 
         let arena = Arena::new();
 
@@ -3091,7 +3091,7 @@ mod tests {
 
     #[test]
     fn parse_type_test5() {
-        let tokens = lexer("[10]i32").unwrap();
+        let tokens = lexer(b"[10]i32").unwrap();
 
         let arena = Arena::new();
 
@@ -3108,7 +3108,7 @@ mod tests {
 
     #[test]
     fn parse_type_test6() {
-        let tokens = lexer("[:]i32").unwrap();
+        let tokens = lexer(b"[:]i32").unwrap();
 
         let arena = Arena::new();
 
@@ -3124,7 +3124,7 @@ mod tests {
 
     #[test]
     fn parse_type_test7() {
-        let tokens = lexer("[_]i32").unwrap();
+        let tokens = lexer(b"[_]i32").unwrap();
 
         let arena = Arena::new();
 
@@ -3141,7 +3141,7 @@ mod tests {
 
     #[test]
     fn parse_type_test8() {
-        let tokens = lexer("type<i32, i32, (i32, i32)>").unwrap();
+        let tokens = lexer(b"type<i32, i32, (i32, i32)>").unwrap();
 
         let arena = Arena::new();
 
@@ -3165,7 +3165,7 @@ mod tests {
 
     #[test]
     fn parse_type_test9() {
-        let tokens = lexer("type<i32, i32, (i32, i32)>**").unwrap();
+        let tokens = lexer(b"type<i32, i32, (i32, i32)>**").unwrap();
 
         let arena = Arena::new();
 
@@ -3189,7 +3189,7 @@ mod tests {
 
     #[test]
     fn parse_type_test10() {
-        let tokens = lexer("util.Point*").unwrap();
+        let tokens = lexer(b"util.Point*").unwrap();
 
         let arena = Arena::new();
 
@@ -3206,7 +3206,7 @@ mod tests {
 
     #[test]
     fn parse_type_test11() {
-        let tokens = lexer("util.structs.Point*").unwrap();
+        let tokens = lexer(b"util.structs.Point*").unwrap();
 
         let arena = Arena::new();
 
@@ -3226,7 +3226,7 @@ mod tests {
 
     #[test]
     fn parse_type_test12() {
-        let tokens = lexer("i32?").unwrap();
+        let tokens = lexer(b"i32?").unwrap();
 
         let arena = Arena::new();
 
@@ -3240,7 +3240,7 @@ mod tests {
 
     #[test]
     fn parse_return_test() {
-        let tokens = lexer("return 314;").unwrap();
+        let tokens = lexer(b"return 314;").unwrap();
 
         let arena = Arena::new();
 
@@ -3258,7 +3258,7 @@ mod tests {
 
     #[test]
     fn parse_memalloc_test1() {
-        let tokens = lexer("new i32").unwrap();
+        let tokens = lexer(b"new i32").unwrap();
 
         let arena = Arena::new();
 
@@ -3278,7 +3278,7 @@ mod tests {
 
     #[test]
     fn parse_memalloc_test2() {
-        let tokens = lexer("local new i32").unwrap();
+        let tokens = lexer(b"local new i32").unwrap();
 
         let arena = Arena::new();
 
@@ -3298,7 +3298,7 @@ mod tests {
 
     #[test]
     fn parse_memalloc_test3() {
-        let tokens = lexer("mut x: [_]i32 = new [3]i32;").unwrap();
+        let tokens = lexer(b"mut x: [_]i32 = new [3]i32;").unwrap();
 
         let arena = Arena::new();
 
@@ -3326,7 +3326,7 @@ mod tests {
 
     #[test]
     fn parse_memalloc_test4() {
-        let tokens = lexer("mut x: Container = new Container {a: b};").unwrap();
+        let tokens = lexer(b"mut x: Container = new Container {a: b};").unwrap();
 
         let arena = Arena::new();
 
@@ -3351,7 +3351,7 @@ mod tests {
 
     #[test]
     fn parse_memalloc_test5() {
-        let tokens = lexer("mut x: Container = new utils.Container {a: b};").unwrap();
+        let tokens = lexer(b"mut x: Container = new utils.Container {a: b};").unwrap();
 
         let arena = Arena::new();
 
@@ -3380,7 +3380,7 @@ mod tests {
 
     #[test]
     fn parse_structinit_test1() {
-        let tokens = lexer("Container {id: id, data: new vec<string>}").unwrap();
+        let tokens = lexer(b"Container {id: id, data: new vec<string>}").unwrap();
 
         let arena = Arena::new();
 
@@ -3409,7 +3409,7 @@ mod tests {
 
     #[test]
     fn parse_structinit_test2() {
-        let tokens = lexer("Container {}").unwrap();
+        let tokens = lexer(b"Container {}").unwrap();
 
         let arena = Arena::new();
 
@@ -3426,7 +3426,7 @@ mod tests {
 
     #[test]
     fn parse_structinit_test3() {
-        let tokens = lexer("utils.Container {}").unwrap();
+        let tokens = lexer(b"utils.Container {}").unwrap();
 
         let arena = Arena::new();
 
@@ -3447,7 +3447,7 @@ mod tests {
 
     #[test]
     fn parse_member_access_test1() {
-        let tokens = lexer("structobj.fielda").unwrap();
+        let tokens = lexer(b"structobj.fielda").unwrap();
 
         let arena = Arena::new();
 
@@ -3465,7 +3465,7 @@ mod tests {
 
     #[test]
     fn parse_member_access_test2() {
-        let tokens = lexer("const x: i32 = structobj.fielda.fieldb;").unwrap();
+        let tokens = lexer(b"const x: i32 = structobj.fielda.fieldb;").unwrap();
 
         let arena = Arena::new();
 
@@ -3491,7 +3491,7 @@ mod tests {
 
     #[test]
     fn parse_member_access_test3() {
-        let tokens = lexer("structobj->fielda").unwrap();
+        let tokens = lexer(b"structobj->fielda").unwrap();
 
         let arena = Arena::new();
 
@@ -3509,7 +3509,7 @@ mod tests {
 
     #[test]
     fn parse_increment_postfix_test() {
-        let tokens = lexer("i++").unwrap();
+        let tokens = lexer(b"i++").unwrap();
 
         let arena = Arena::new();
 
@@ -3525,7 +3525,7 @@ mod tests {
 
     #[test]
     fn parse_increment_prefix_test() {
-        let tokens = lexer("++i").unwrap();
+        let tokens = lexer(b"++i").unwrap();
 
         let arena = Arena::new();
 
@@ -3541,7 +3541,7 @@ mod tests {
 
     #[test]
     fn parse_decrement_postfix_test() {
-        let tokens = lexer("i--").unwrap();
+        let tokens = lexer(b"i--").unwrap();
 
         let arena = Arena::new();
 
@@ -3557,7 +3557,7 @@ mod tests {
 
     #[test]
     fn parse_decrement_prefix_test() {
-        let tokens = lexer("--i").unwrap();
+        let tokens = lexer(b"--i").unwrap();
 
         let arena = Arena::new();
 
@@ -3573,7 +3573,7 @@ mod tests {
 
     #[test]
     fn parse_postfix_test() {
-        let tokens = lexer("const x: i32 = i++;").unwrap();
+        let tokens = lexer(b"const x: i32 = i++;").unwrap();
 
         let arena = Arena::new();
 
@@ -3594,7 +3594,7 @@ mod tests {
 
     #[test]
     fn parse_array_test() {
-        let tokens = lexer("[1, 2, 3]").unwrap();
+        let tokens = lexer(b"[1, 2, 3]").unwrap();
 
         let arena = Arena::new();
 
@@ -3612,7 +3612,7 @@ mod tests {
 
     #[test]
     fn parse_move_test() {
-        let tokens = lexer("const x: Container* = move contobj;").unwrap();
+        let tokens = lexer(b"const x: Container* = move contobj;").unwrap();
 
         let arena = Arena::new();
 
@@ -3633,7 +3633,7 @@ mod tests {
 
     #[test]
     fn parse_defer_test1() {
-        let tokens = lexer("defer x = 1;").unwrap();
+        let tokens = lexer(b"defer x = 1;").unwrap();
 
         let arena = Arena::new();
 
@@ -3653,7 +3653,7 @@ mod tests {
 
     #[test]
     fn parse_defer_test2() {
-        let tokens = lexer("defer {x = 1; y = 2;}").unwrap();
+        let tokens = lexer(b"defer {x = 1; y = 2;}").unwrap();
 
         let arena = Arena::new();
 
@@ -3684,7 +3684,7 @@ mod tests {
 
     #[test]
     fn parse_free_test() {
-        let tokens = lexer("free x;").unwrap();
+        let tokens = lexer(b"free x;").unwrap();
 
         let arena = Arena::new();
 
@@ -3702,7 +3702,7 @@ mod tests {
 
     #[test]
     fn parse_index_test() {
-        let tokens = lexer("const x: i32 = a[1 + 2];").unwrap();
+        let tokens = lexer(b"const x: i32 = a[1 + 2];").unwrap();
 
         let arena = Arena::new();
 
@@ -3728,7 +3728,7 @@ mod tests {
 
     #[test]
     fn parse_dereference_test1() {
-        let tokens = lexer("*pointer").unwrap();
+        let tokens = lexer(b"*pointer").unwrap();
 
         let arena = Arena::new();
 
@@ -3744,7 +3744,7 @@ mod tests {
 
     #[test]
     fn parse_dereference_test2() {
-        let tokens = lexer("**doublepointer").unwrap();
+        let tokens = lexer(b"**doublepointer").unwrap();
 
         let arena = Arena::new();
 
@@ -3761,7 +3761,7 @@ mod tests {
     #[test]
     fn parse_attempt_test1() {
         let tokens = lexer(
-            "attempt (maybeval) {
+            b"attempt (maybeval) {
     value(val) => {},
     null => {},
 }",
@@ -3792,7 +3792,7 @@ mod tests {
     #[test]
     fn parse_attempt_test2() {
         let tokens = lexer(
-            "attempt (maybeval) {
+            b"attempt (maybeval) {
     value(val) => {},
     fail(e) => {},
 }",
@@ -3823,7 +3823,7 @@ mod tests {
     #[test]
     fn parse_attempt_test3() {
         let tokens = lexer(
-            "const x: i32 = attempt (maybeval) {
+            b"const x: i32 = attempt (maybeval) {
     value(val) => {},
     null => {},
 };",
@@ -3854,7 +3854,7 @@ mod tests {
 
     #[test]
     fn parse_yield_test() {
-        let tokens = lexer("yield 314;").unwrap();
+        let tokens = lexer(b"yield 314;").unwrap();
 
         let arena = Arena::new();
 
@@ -3872,7 +3872,7 @@ mod tests {
 
     #[test]
     fn parse_or_test() {
-        let tokens = lexer("maybe_val or explosionEffectGoesHere").unwrap();
+        let tokens = lexer(b"maybe_val or explosionEffectGoesHere").unwrap();
 
         let arena = Arena::new();
 
@@ -3890,7 +3890,7 @@ mod tests {
 
     #[test]
     fn parse_or_default_test() {
-        let tokens = lexer("maybe_val or default explosionEffectGoesHere").unwrap();
+        let tokens = lexer(b"maybe_val or default explosionEffectGoesHere").unwrap();
 
         let arena = Arena::new();
 
@@ -3910,7 +3910,7 @@ mod tests {
 
     #[test]
     fn parse_panic_test() {
-        let tokens = lexer("panic \"good panics\";").unwrap();
+        let tokens = lexer(b"panic \"good panics\";").unwrap();
 
         let arena = Arena::new();
 
@@ -3930,7 +3930,7 @@ mod tests {
 
     #[test]
     fn parse_or_panic_test() {
-        let tokens = lexer("maybe_val or panic \"good panics\"").unwrap();
+        let tokens = lexer(b"maybe_val or panic \"good panics\"").unwrap();
 
         let arena = Arena::new();
 
@@ -3950,7 +3950,7 @@ mod tests {
 
     #[test]
     fn parse_match_test1() {
-        let tokens = lexer("match (x) { 1 => val, 2 => val2, _ => val3 }").unwrap();
+        let tokens = lexer(b"match (x) { 1 => val, 2 => val2, _ => val3 }").unwrap();
 
         let arena = Arena::new();
 
@@ -3984,7 +3984,7 @@ mod tests {
 
     #[test]
     fn parse_match_test2() {
-        let tokens = lexer("match (x) { 1..3 => val, 3..=4 => val2, _ => val3 }").unwrap();
+        let tokens = lexer(b"match (x) { 1..3 => val, 3..=4 => val2, _ => val3 }").unwrap();
 
         let arena = Arena::new();
 
@@ -4026,7 +4026,7 @@ mod tests {
 
     #[test]
     fn parse_match_test3() {
-        let tokens = lexer("match (x) { 1.. => val, ..4 => val2, _ => val3 }").unwrap();
+        let tokens = lexer(b"match (x) { 1.. => val, ..4 => val2, _ => val3 }").unwrap();
 
         let arena = Arena::new();
 
@@ -4068,7 +4068,7 @@ mod tests {
 
     #[test]
     fn parse_match_test4() {
-        let tokens = lexer("match (x) { 1, 2 => val, 3, 1..4 => val2, _ => val3 }").unwrap();
+        let tokens = lexer(b"match (x) { 1, 2 => val, 3, 1..4 => val2, _ => val3 }").unwrap();
 
         let arena = Arena::new();
 
@@ -4118,7 +4118,7 @@ mod tests {
 
     #[test]
     fn parse_enum_test1() {
-        let tokens = lexer("enum State : i32 {OFF = 0, ON, ERROR = 2}").unwrap();
+        let tokens = lexer(b"enum State : i32 {OFF = 0, ON, ERROR = 2}").unwrap();
 
         let arena = Arena::new();
 
@@ -4143,7 +4143,7 @@ mod tests {
 
     #[test]
     fn parse_enum_test2() {
-        let tokens = lexer("pub enum State:u64 {}").unwrap();
+        let tokens = lexer(b"pub enum State:u64 {}").unwrap();
 
         let arena = Arena::new();
 
@@ -4165,7 +4165,7 @@ mod tests {
     #[test]
     fn parse_enum_test3() {
         let tokens =
-            lexer("pub enum State:u64 {pub fn is_working(self) -> bool {return true;} }").unwrap();
+            lexer(b"pub enum State:u64 {pub fn is_working(self) -> bool {return true;} }").unwrap();
 
         let arena = Arena::new();
 
@@ -4197,7 +4197,7 @@ mod tests {
     #[test]
     fn parse_enum_test4() {
         let tokens = lexer(
-            "pub enum State:u64 {pub operator +(self, other: State) -> State {return self;} }",
+            b"pub enum State:u64 {pub operator +(self, other: State) -> State {return self;} }",
         )
         .unwrap();
 
@@ -4232,7 +4232,7 @@ mod tests {
 
     #[test]
     fn parse_continue_test() {
-        let tokens = lexer("continue;").unwrap();
+        let tokens = lexer(b"continue;").unwrap();
 
         let arena = Arena::new();
 
@@ -4248,7 +4248,7 @@ mod tests {
 
     #[test]
     fn parse_break_test() {
-        let tokens = lexer("break;").unwrap();
+        let tokens = lexer(b"break;").unwrap();
 
         let arena = Arena::new();
 

@@ -10,7 +10,7 @@ mod parser;
 fn main() {
     let args = cli::Args::parse();
     let file = &args.files[0];
-    let content = std::fs::read_to_string(file).unwrap_or_else(|_| {
+    let content = std::fs::read(file).unwrap_or_else(|_| {
         println!("ERROR: File '{}' isn't found.", file);
         std::process::exit(1);
     });
@@ -36,6 +36,11 @@ fn main() {
                 ),
                 lexer::lexer::LexerError::InvalidHexCode => println!(
                     "ERROR: Invalid hex code found at line {}, column {}.",
+                    e.1.beginline,
+                    e.1.begincol.unwrap()
+                ),
+                lexer::lexer::LexerError::NonUTF8Character => println!(
+                    "ERROR: Non UTF8 character found at line {}, column {}.",
                     e.1.beginline,
                     e.1.begincol.unwrap()
                 ),

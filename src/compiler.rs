@@ -8,7 +8,7 @@ pub enum CompileError {
     Parser((ParserError, CodePlace)),
 }
 
-pub fn compile(file: &str) -> Result<(), Vec<CompileError>> {
+pub fn compile(file: &[u8]) -> Result<(), Vec<CompileError>> {
     let tokens = match lexer(file) {
         Ok(n) => n,
         Err(x) => return Err(x.into_iter().map(|e| CompileError::Lexer(e)).collect()),
