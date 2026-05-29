@@ -209,7 +209,7 @@ pub enum Type<'a, 'src> {
     Unit,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ParserError {
     UnexpectedToken,
     NoToken,
@@ -254,6 +254,19 @@ fn operator_precedence(op: &str) -> u8 {
         "PREFIX" => 14,
         "POSTFIX" => 15,
         _ => unreachable!(),
+    }
+}
+
+fn skip_next<'src>(tokens: &[Token<'src>], tokentypes: &[TokenType<'src>]) -> usize {
+    let mut i = 0;
+    loop {
+        if i >= tokens.len() {
+            break i;
+        } else if tokentypes.contains(&tokens[i].toktype) {
+            i += 1;
+        } else {
+            break i;
+        }
     }
 }
 
@@ -1153,6 +1166,7 @@ fn parse_stmt<'a, 'src>(
     tokens: &[Token<'src>],
 ) -> Result<(Vec<&'a Node<'a, 'src>>, usize), Vec<(ParserError, CodePlace)>> {
     let mut asts: Vec<&'a Node> = Vec::new();
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     let mut i = 0;
     let mut ispublic = false;
 
@@ -1164,50 +1178,130 @@ fn parse_stmt<'a, 'src>(
                 continue 'stmtloop;
             }
             TokenType::Keyword(s) if s == "const" || s == "mut" => {
-                let stmt = parse_variable(arena, &tokens[i..], ispublic)?;
-                ispublic = false;
-                stmt
+                let stmt = parse_variable(arena, &tokens[i..], ispublic);
+                if stmt.is_err() {
+                    errs.extend(stmt.unwrap_err());
+                    i += skip_next(tokens, &[TokenType::Semicolon]);
+                    continue 'stmtloop;
+                } else {
+                    ispublic = false;
+                    stmt.unwrap()
+                }
             }
             TokenType::Keyword(s) if s == "fn" => {
-                let stmt = parse_function(arena, &tokens[i..], ispublic)?;
-                ispublic = false;
-                stmt
+                let stmt = parse_function(arena, &tokens[i..], ispublic);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::Semicolon]);
+                    continue 'stmtloop;
+                } else {
+                    ispublic = false;
+                    stmt.unwrap()
+                }
             }
-            TokenType::Keyword(s) if s == "while" => parse_while(arena, &tokens[i..])?,
-            TokenType::Keyword(s) if s == "for" => parse_for(arena, &tokens[i..])?,
-            TokenType::Keyword(s) if s == "foreach" => parse_foreach(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "while" => {
+                let stmt = parse_while(arena, &tokens[i..]);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::Semicolon]);
+                    continue 'stmtloop;
+                } else {
+                    stmt.unwrap()
+                }
+            }
+            TokenType::Keyword(s) if s == "for" => {
+                let stmt = parse_for(arena, &tokens[i..]);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::RightCurlyBracket]);
+                    continue 'stmtloop;
+                } else {
+                    stmt.unwrap()
+                }
+            }
+            TokenType::Keyword(s) if s == "foreach" => {
+                let stmt = parse_foreach(arena, &tokens[i..]);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::RightCurlyBracket]);
+                    continue 'stmtloop;
+                } else {
+                    stmt.unwrap()
+                }
+            }
             TokenType::Keyword(s) if s == "struct" => {
-                let stmt = parse_struct(arena, &tokens[i..], ispublic)?;
-                ispublic = false;
-                stmt
+                let stmt = parse_struct(arena, &tokens[i..], ispublic);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::RightCurlyBracket]);
+                    continue 'stmtloop;
+                } else {
+                    ispublic = false;
+                    stmt.unwrap()
+                }
             }
             TokenType::Keyword(s) if s == "enum" => {
-                let stmt = parse_enum(arena, &tokens[i..], ispublic)?;
-                ispublic = false;
-                stmt
+                let stmt = parse_enum(arena, &tokens[i..], ispublic);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::RightCurlyBracket]);
+                    continue 'stmtloop;
+                } else {
+                    ispublic = false;
+                    stmt.unwrap()
+                }
             }
-            TokenType::Keyword(s) if s == "defer" => parse_defer(arena, &tokens[i..])?,
+            TokenType::Keyword(s) if s == "defer" => {
+                let stmt = parse_defer(arena, &tokens[i..]);
+                if stmt.is_err() {
+                    errs.extend(stmt.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(
+                        tokens,
+                        &[TokenType::RightCurlyBracket, TokenType::Semicolon],
+                    );
+                    continue 'stmtloop;
+                } else {
+                    stmt.unwrap()
+                }
+            }
             TokenType::LeftCurlyBracket => {
-                let (output, tokprog) = parse_stmt_group(arena, &tokens[i..])?;
-                let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output)));
-                (&*e, tokprog)
+                let output = parse_stmt_group(arena, &tokens[i..]);
+                if output.is_err() {
+                    errs.extend(output.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &[TokenType::RightCurlyBracket]);
+                    continue 'stmtloop;
+                } else {
+                    let tokprog = output.as_ref().unwrap().1;
+                    let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(output.unwrap().0)));
+                    (&*e, tokprog)
+                }
             }
             TokenType::RightCurlyBracket => break,
             _ => {
-                let (expr, tokprog) = parse_expr(&arena, &tokens[i..], 0)?;
-                let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(expr)));
-                if expr_require_semicolon(expr) {
-                    match *gettok!(tokens, tokprog + i) {
-                        TokenType::Semicolon => (),
-                        _ => {
-                            return Err(vec![(
-                                ParserError::ExpectedSemicolon,
-                                tokens[tokprog + i].place,
-                            )])
+                let expr = parse_expr(&arena, &tokens[i..], 0);
+                if expr.is_err() {
+                    errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(
+                        tokens,
+                        &[TokenType::Semicolon, TokenType::RightCurlyBracket],
+                    );
+                    continue 'stmtloop;
+                } else {
+                    let tokprog = expr.as_ref().unwrap().1;
+                    let e = arena.alloc(Node::Stmt(Stmt::ExprStmt(expr.as_ref().unwrap().0)));
+                    if expr_require_semicolon(expr.as_ref().unwrap().0) {
+                        match *gettok!(tokens, tokprog + i) {
+                            TokenType::Semicolon => (),
+                            _ => {
+                                errs.push((
+                                    ParserError::ExpectedSemicolon,
+                                    tokens[tokprog + i].place,
+                                ));
+                            }
                         }
                     }
+                    (&*e, tokprog + 1)
                 }
-                (&*e, tokprog + 1)
             }
         };
 
@@ -1215,7 +1309,11 @@ fn parse_stmt<'a, 'src>(
         i += tok_prog;
     }
 
-    Ok((asts, i))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((asts, i))
+    }
 }
 
 pub fn parse<'a, 'src>(
@@ -1303,16 +1401,24 @@ fn parse_function_call<'a, 'src>(
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut tok_prog = 1;
     let mut arguments: Vec<&'a Node<'a, 'src>> = Vec::new();
-    while *gettok!(tokens, tok_prog) != TokenType::RightParenthesis {
-        let (expr, tok_prog2) = parse_expr(arena, gettokrange!(tokens, tok_prog..), 0)?;
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
+    'argloop: while *gettok!(tokens, tok_prog) != TokenType::RightParenthesis {
+        let (expr, tok_prog2) = match parse_expr(arena, gettokrange!(tokens, tok_prog..), 0) {
+            Ok(n) => n,
+            Err(x) => {
+                errs.extend(x);
+                tok_prog += skip_next(tokens, &[TokenType::Comma, TokenType::RightParenthesis]);
+                continue 'argloop;
+            }
+        };
         match *gettok!(tokens, tok_prog + tok_prog2) {
             TokenType::Comma => (),
             TokenType::RightParenthesis => tok_prog -= 1,
             _ => {
-                return Err(vec![(
+                errs.push((
                     ParserError::UnexpectedToken,
                     tokens[tok_prog + tok_prog2].place,
-                )]);
+                ));
             }
         }
 
@@ -1321,85 +1427,138 @@ fn parse_function_call<'a, 'src>(
     }
     tok_prog += 1;
 
-    Ok((
-        arena.alloc(Node::Expr(Expr::Call {
-            func: fnc,
-            args: arguments,
-        })),
-        tok_prog - 1,
-    ))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            arena.alloc(Node::Expr(Expr::Call {
+                func: fnc,
+                args: arguments,
+            })),
+            tok_prog - 1,
+        ))
+    }
 }
 
 fn parse_expr_block<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (group, tok_prog) = parse_stmt(arena, tokens)?;
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
+    let group = parse_stmt(arena, tokens);
+
+    let tok_prog = if group.is_err() {
+        errs.extend(group.as_ref().unwrap_err().iter().copied());
+        skip_next(tokens, &[TokenType::RightCurlyBracket])
+    } else {
+        group.as_ref().unwrap().1
+    };
 
     match *gettok!(tokens, tok_prog) {
         TokenType::RightCurlyBracket => (),
-        _ => return Err(vec![(ParserError::NoToken, tokens[tok_prog].place)]),
+        _ => errs.push((ParserError::NoToken, tokens[tok_prog].place)),
     }
 
-    Ok((arena.alloc(Node::Expr(Expr::Block(group))), tok_prog + 1))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            arena.alloc(Node::Expr(Expr::Block(group.unwrap().0))),
+            tok_prog + 1,
+        ))
+    }
 }
 
 fn parse_expr_group<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
-    let (mut output, mut tok_prog) = parse_expr(arena, tokens, 0)?;
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
+    let mut output = parse_expr(arena, tokens, 0);
+    let mut tok_prog = if output.is_err() {
+        errs.extend(output.as_ref().unwrap_err().iter().copied());
+        skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
+    } else {
+        output.as_ref().unwrap().1
+    };
     let tok_str = tokens[tok_prog].get_str();
     let mut tuple_items = Vec::new();
 
     if tok_str == "," {
-        tuple_items.push(output);
+        if errs.len() == 0 {
+            tuple_items.push(output.as_ref().unwrap().0);
+        }
         tok_prog += 1;
         while (*gettokraw!(tokens, tok_prog)).get_str() != ")" {
-            let (exproutput, tok_prog2) = parse_expr(arena, &tokens[tok_prog..], 0)?;
+            let exproutput = parse_expr(arena, &tokens[tok_prog..], 0);
+            let tok_prog2 = if exproutput.is_err() {
+                skip_next(tokens, &[TokenType::Comma])
+            } else {
+                exproutput.as_ref().unwrap().1
+            };
             tok_prog += tok_prog2;
             if let Some(x) = tokens.get(tok_prog) {
                 if x.toktype == TokenType::Comma {
                     tok_prog += 1;
                 }
             } else {
-                return Err(vec![(ParserError::NoToken, tokens[tok_prog - 1].place)]);
+                errs.push((ParserError::NoToken, tokens[tok_prog - 1].place));
             }
 
-            tuple_items.push(exproutput);
+            if exproutput.is_ok() {
+                tuple_items.push(exproutput.as_ref().unwrap().0);
+            }
         }
 
-        output = arena.alloc(Node::Expr(Expr::Tuple(tuple_items)));
+        output = Ok((arena.alloc(Node::Expr(Expr::Tuple(tuple_items))), 0));
     } else if tok_str != ")" {
-        return Err(vec![(ParserError::UnexpectedToken, tokens[tok_prog].place)]);
+        errs.push((ParserError::UnexpectedToken, tokens[tok_prog].place));
     }
 
-    Ok((output, tok_prog + 1))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((output.unwrap().0, tok_prog + 1))
+    }
 }
 
 fn parse_if_expr<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[1].place)),
     }
 
-    let (cond, mut tokprog) = parse_expr(arena, gettokrange!(tokens, 2..), 0)?;
+    let cond = parse_expr(arena, gettokrange!(tokens, 2..), 0);
+    let mut tokprog = if cond.is_err() {
+        skip_next(
+            tokens,
+            &[TokenType::RightParenthesis, TokenType::RightCurlyBracket],
+        )
+    } else {
+        cond.as_ref().unwrap().1
+    };
     tokprog += 2;
     match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
     }
 
     let (body, tokprog_body) = match *gettok!(tokens, tokprog + 1) {
-        TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog + 1..], 0)?,
+        TokenType::LeftCurlyBracket => {
+            let body = parse_expr(arena, &tokens[tokprog + 1..], 0);
+            if body.is_err() {
+                (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
+            } else {
+                (Some(body.as_ref().unwrap().0), body.as_ref().unwrap().1)
+            }
+        }
         _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[tokprog + 1].place,
-            )])
+            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
+            (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
         }
     };
 
@@ -1410,20 +1569,30 @@ fn parse_if_expr<'a, 'src>(
             TokenType::Keyword(s) if s == "else" => {
                 match *gettok!(tokens, tokprog + tokprog_body + 2) {
                     TokenType::LeftCurlyBracket => {
-                        let (expr, tokprog_else) =
-                            parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0)?;
-                        (Some(expr), tokprog_else + 2)
+                        let expr = parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0);
+                        if expr.is_err() {
+                            errs.extend(expr.unwrap_err());
+                            (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
+                        } else {
+                            (Some(expr.as_ref().unwrap().0), expr.as_ref().unwrap().1 + 2)
+                        }
                     }
                     TokenType::Keyword(s) if s == "if" => {
-                        let (expr, tokprog_else) =
-                            parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0)?;
-                        (Some(expr), tokprog_else)
+                        let expr = parse_expr(arena, &tokens[tokprog + tokprog_body + 2..], 0);
+
+                        if expr.is_err() {
+                            errs.extend(expr.unwrap_err().iter().copied());
+                            (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
+                        } else {
+                            (Some(expr.as_ref().unwrap().0), expr.as_ref().unwrap().1)
+                        }
                     }
                     _ => {
-                        return Err(vec![(
+                        errs.push((
                             ParserError::UnexpectedToken,
                             tokens[tokprog + tokprog_body + 2].place,
-                        )])
+                        ));
+                        (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
                     }
                 }
             }
@@ -1431,14 +1600,18 @@ fn parse_if_expr<'a, 'src>(
         }
     };
 
-    Ok((
-        arena.alloc(Node::Expr(Expr::If {
-            condition: cond,
-            then: body,
-            elsebranch: elsebranch,
-        })),
-        tokprog + tokprog_body + tokprog_else - 1,
-    ))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            arena.alloc(Node::Expr(Expr::If {
+                condition: cond.unwrap().0,
+                then: body.unwrap(),
+                elsebranch: elsebranch,
+            })),
+            tokprog + tokprog_body + tokprog_else - 1,
+        ))
+    }
 }
 
 fn parse_struct_obj<'a, 'src>(
@@ -1446,9 +1619,10 @@ fn parse_struct_obj<'a, 'src>(
     tokens: &[Token<'src>],
     structobj: &'a Node<'a, 'src>,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     match tokens[0].toktype {
         TokenType::LeftCurlyBracket => (),
-        _ => return Err(vec![(ParserError::NoToken, tokens[0].place)]),
+        _ => errs.push((ParserError::NoToken, tokens[0].place)),
     }
 
     let mut tokprog = 1;
@@ -1460,79 +1634,96 @@ fn parse_struct_obj<'a, 'src>(
             break;
         }
         let fieldname = match tok.toktype {
-            TokenType::Ident(s) => s,
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+            TokenType::Ident(s) => Some(s),
+            _ => {
+                errs.push((ParserError::UnexpectedToken, tokens[tokprog].place));
+                None
+            }
         };
         match *gettok!(tokens, tokprog + 1) {
             TokenType::Colon => (),
             _ => {
-                return Err(vec![(
-                    ParserError::UnexpectedToken,
-                    tokens[tokprog + 1].place,
-                )])
+                errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
             }
         }
         let fieldnode = {
-            let (fnode, tytokprog) = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0)?;
+            let fnode = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0);
+            let tytokprog = if fnode.is_err() {
+                errs.extend(fnode.as_ref().unwrap_err());
+                skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
+            } else {
+                fnode.as_ref().unwrap().1
+            };
             tokprog += tytokprog;
-            fnode
+            if fnode.is_err() {
+                None
+            } else {
+                Some(fnode.as_ref().unwrap().0)
+            }
         };
         match *gettok!(tokens, tokprog + 2) {
             TokenType::Comma => (),
             TokenType::RightCurlyBracket => tokprog -= 1,
             _ => {
-                return Err(vec![(
-                    ParserError::UnexpectedToken,
-                    tokens[tokprog + 3].place,
-                )])
+                errs.push((ParserError::UnexpectedToken, tokens[tokprog + 3].place));
             }
         }
 
-        fields.push((fieldname, fieldnode));
+        if fieldname.is_some() && fieldnode.is_some() {
+            fields.push((fieldname, fieldnode));
+        }
         tokprog += 3;
     }
 
     if !endedcorrectly {
-        return Err(vec![(
-            ParserError::UnclosedCurlyBracket,
-            tokens[tokprog].place,
-        )]);
+        errs.push((ParserError::UnclosedCurlyBracket, tokens[tokprog].place));
     }
 
-    Ok((
-        arena.alloc(Node::Expr(Expr::StructObj {
-            structobj: structobj,
-            fields: fields,
-        })),
-        tokprog,
-    ))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            arena.alloc(Node::Expr(Expr::StructObj {
+                structobj: structobj,
+                fields: fields
+                    .iter()
+                    .map(|x| (x.0.unwrap(), x.1.unwrap()))
+                    .collect(),
+            })),
+            tokprog,
+        ))
+    }
 }
 
 fn parse_attempt<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[1].place)),
     }
 
     let mut tokprog = 2;
-    let (name, nameprog) = parse_expr(arena, gettokrange!(tokens, 2..), 0)?;
+    let name = parse_expr(arena, gettokrange!(tokens, 2..), 0);
+    let nameprog = if name.is_err() {
+        errs.extend(name.as_ref().unwrap_err().iter().copied());
+        skip_next(tokens, &[TokenType::RightParenthesis])
+    } else {
+        name.as_ref().unwrap().1
+    };
     tokprog += nameprog;
 
     match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
     }
 
     match *gettok!(tokens, tokprog + 1) {
         TokenType::LeftCurlyBracket => (),
         _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[tokprog + 1].place,
-            )])
+            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
         }
     }
 
@@ -1552,10 +1743,10 @@ fn parse_attempt<'a, 'src>(
                         match *gettok!(tokens, tokprog + 1) {
                             TokenType::LeftParenthesis => (),
                             _ => {
-                                return Err(vec![(
+                                errs.push((
                                     ParserError::UnexpectedToken,
                                     tokens[tokprog + 1].place,
-                                )])
+                                ));
                             }
                         }
 
@@ -1563,228 +1754,297 @@ fn parse_attempt<'a, 'src>(
                             TokenType::Ident(n) => {
                                 if s == "value" {
                                     if valuename.is_some() {
-                                        return Err(vec![(
+                                        errs.push((
                                             ParserError::FieldUsedAgain,
                                             tokens[tokprog].place,
-                                        )]);
+                                        ));
                                     }
                                     valuename = Some(n);
                                 } else {
                                     if isnull.is_some() {
-                                        return Err(vec![(
+                                        errs.push((
                                             ParserError::FieldUsedAgain,
                                             tokens[tokprog].place,
-                                        )]);
+                                        ));
                                     }
                                     isnull = Some(false);
                                     if failname.is_some() {
-                                        return Err(vec![(
+                                        errs.push((
                                             ParserError::FieldUsedAgain,
                                             tokens[tokprog].place,
-                                        )]);
+                                        ));
                                     }
                                     failname = Some(n);
                                 }
                             }
                             TokenType::Underscore => (),
                             _ => {
-                                return Err(vec![(
+                                errs.push((
                                     ParserError::UnexpectedToken,
                                     tokens[tokprog + 2].place,
-                                )])
+                                ));
                             }
                         }
 
                         match *gettok!(tokens, tokprog + 3) {
                             TokenType::RightParenthesis => (),
                             _ => {
-                                return Err(vec![(
+                                errs.push((
                                     ParserError::UnexpectedToken,
                                     tokens[tokprog + 3].place,
-                                )])
+                                ));
                             }
                         }
                         tokprog += 3;
                     }
                     "null" => {
                         if isnull.is_some() {
-                            return Err(vec![(ParserError::FieldUsedAgain, tokens[tokprog].place)]);
+                            errs.push((ParserError::FieldUsedAgain, tokens[tokprog].place));
                         }
                         isnull = Some(true);
                     }
-                    _ => return Err(vec![(ParserError::UnexpectedField, tokens[tokprog].place)]),
+                    _ => errs.push((ParserError::UnexpectedField, tokens[tokprog].place)),
                 }
                 match *gettok!(tokens, tokprog + 1) {
                     TokenType::FatArrow => (),
                     _ => {
-                        return Err(vec![(
-                            ParserError::UnexpectedToken,
-                            tokens[tokprog + 1].place,
-                        )])
+                        errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
                     }
                 }
-                let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0)?;
+                let expr = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0);
+                let exprprog = if expr.is_err() {
+                    errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                    skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
+                } else {
+                    expr.as_ref().unwrap().1
+                };
                 tokprog += exprprog + 2;
-                match s {
-                    "value" => valueexpr = Some(expr),
-                    "fail" | "null" => nullfailexpr = Some(expr),
-                    _ => unreachable!(),
+                if expr.is_ok() {
+                    match s {
+                        "value" => valueexpr = Some(expr.unwrap().0),
+                        "fail" | "null" => nullfailexpr = Some(expr.unwrap().0),
+                        _ => unreachable!(),
+                    }
                 }
             }
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+            _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
         }
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
-            _ => return Err(vec![(ParserError::NoToken, tokens[tokprog].place)]),
+            _ => errs.push((ParserError::NoToken, tokens[tokprog].place)),
         }
     }
 
-    Ok((
-        arena.alloc(Node::Expr(Expr::Attempt {
-            value: name,
-            valuename: valuename,
-            valueexpr: valueexpr.ok_or(vec![(ParserError::MissingField, tokens[0].place)])?,
-            isnull: isnull.ok_or(vec![(ParserError::MissingField, tokens[0].place)])?,
-            failname: failname,
-            nullfailexpr: nullfailexpr.unwrap(),
-        })),
-        tokprog,
-    ))
+    if valueexpr.is_none() || isnull.is_none() {
+        errs.push((ParserError::MissingField, tokens[0].place));
+    }
+
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            arena.alloc(Node::Expr(Expr::Attempt {
+                value: name.unwrap().0,
+                valuename: valuename,
+                valueexpr: valueexpr.unwrap(),
+                isnull: isnull.unwrap(),
+                failname: failname,
+                nullfailexpr: nullfailexpr.unwrap(),
+            })),
+            tokprog,
+        ))
+    }
 }
 
 fn parse_match_row<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(MatchType<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     let mut tokprog;
     let (begin, begintokprog) =
         if tokens[0].toktype == TokenType::Underscore || tokens[0].toktype == TokenType::DotDot {
             (None, 0)
         } else {
-            let (expr, exprprog) = parse_expr(arena, &tokens[0..], 0)?;
-            (Some(expr), exprprog)
+            let expr = parse_expr(arena, &tokens[0..], 0);
+            if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                (
+                    None,
+                    skip_next(
+                        tokens,
+                        &[
+                            TokenType::DotDot,
+                            TokenType::Underscore,
+                            TokenType::FatArrow,
+                            TokenType::Comma,
+                        ],
+                    ),
+                )
+            } else {
+                (Some(expr.as_ref().unwrap().0), expr.as_ref().unwrap().1)
+            }
         };
     tokprog = begintokprog;
-    Ok((
-        match *gettok!(tokens, tokprog) {
-            TokenType::DotDot => {
-                let isinclusive = match *gettok!(tokens, tokprog + 1) {
-                    TokenType::Operator(s) if s == "=" => {
-                        tokprog += 2;
-                        true
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            match *gettok!(tokens, tokprog) {
+                TokenType::DotDot => {
+                    let isinclusive = match *gettok!(tokens, tokprog + 1) {
+                        TokenType::Operator(s) if s == "=" => {
+                            tokprog += 2;
+                            true
+                        }
+                        _ => {
+                            tokprog += 1;
+                            false
+                        }
+                    };
+                    let (end, endprog) = if tokprog < tokens.len()
+                        && tokens[tokprog].toktype == TokenType::FatArrow
+                    {
+                        (None, 0)
+                    } else {
+                        let expr = parse_expr(arena, gettokrange!(tokens, tokprog..), 0);
+                        if expr.is_err() {
+                            errs.extend(expr.as_ref().unwrap_err());
+                            return Err(errs);
+                        } else {
+                            (Some(expr.as_ref().unwrap().0), expr.as_ref().unwrap().1)
+                        }
+                    };
+                    tokprog += endprog;
+                    MatchType::RangeMatch {
+                        begin: begin,
+                        end: end,
+                        inclusive: isinclusive,
                     }
-                    _ => {
-                        tokprog += 1;
-                        false
-                    }
-                };
-                let (end, endprog) = if tokprog < tokens.len()
-                    && tokens[tokprog].toktype == TokenType::FatArrow
-                {
-                    (None, 0)
-                } else {
-                    let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, tokprog..), 0)?;
-                    (Some(expr), exprprog)
-                };
-                tokprog += endprog;
-                MatchType::RangeMatch {
-                    begin: begin,
-                    end: end,
-                    inclusive: isinclusive,
                 }
-            }
-            TokenType::Underscore => {
-                tokprog += 1;
-                MatchType::AnyMatch
-            }
-            TokenType::FatArrow => MatchType::SingleMatch(begin.unwrap()),
-            TokenType::Comma => MatchType::SingleMatch(begin.unwrap()),
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
-        },
-        tokprog,
-    ))
+                TokenType::Underscore => {
+                    tokprog += 1;
+                    MatchType::AnyMatch
+                }
+                TokenType::FatArrow => MatchType::SingleMatch(begin.unwrap()),
+                TokenType::Comma => MatchType::SingleMatch(begin.unwrap()),
+                _ => {
+                    errs.push((ParserError::UnexpectedToken, tokens[tokprog].place));
+                    return Err(errs);
+                }
+            },
+            tokprog,
+        ))
+    }
 }
 
 fn parse_match<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[1].place)]),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[1].place)),
     }
 
-    let (value, mut tokprog) = parse_expr(arena, gettokrange!(tokens, 2..), 0)?;
+    let value = parse_expr(arena, gettokrange!(tokens, 2..), 0);
+    let mut tokprog = if value.is_err() {
+        errs.extend(value.as_ref().unwrap_err().iter().copied());
+        skip_next(tokens, &[TokenType::RightParenthesis])
+    } else {
+        value.as_ref().unwrap().1
+    };
     let mut matches: Vec<(MatchType, &'a Node<'a, 'src>)> = Vec::new();
     tokprog += 2;
 
     match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
     }
 
     match *gettok!(tokens, tokprog + 1) {
         TokenType::LeftCurlyBracket => (),
-        _ => {
-            return Err(vec![(
-                ParserError::UnexpectedToken,
-                tokens[tokprog + 1].place,
-            )])
-        }
+        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place)),
     }
 
     tokprog += 2;
 
     while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
-        let (mut matchtype, matchtypetokprog) =
-            parse_match_row(arena, gettokrange!(tokens, tokprog..))?;
-        tokprog += matchtypetokprog;
+        let mut matchtype = parse_match_row(arena, gettokrange!(tokens, tokprog..));
+        tokprog += if matchtype.is_err() {
+            errs.extend(matchtype.as_ref().unwrap_err().iter().copied());
+            skip_next(tokens, &[TokenType::Comma, TokenType::FatArrow])
+        } else {
+            matchtype.as_ref().unwrap().1
+        };
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => {
-                if matches!(matchtype, MatchType::AnyMatch) {
-                    return Err(vec![(
-                        ParserError::UnexpectedMatchType,
-                        tokens[tokprog].place,
-                    )]);
+                if matchtype.is_ok() {
+                    if matches!(matchtype.as_ref().unwrap().0, MatchType::AnyMatch) {
+                        errs.push((ParserError::UnexpectedMatchType, tokens[tokprog].place));
+                    }
                 }
-                let mut matched = vec![Box::new(matchtype)];
+                let mut matched = if matchtype.is_ok() {
+                    vec![Box::new(matchtype.unwrap().0)]
+                } else {
+                    Vec::new()
+                };
                 while *gettok!(tokens, tokprog) != TokenType::FatArrow {
                     match *gettok!(tokens, tokprog) {
                         TokenType::Comma => tokprog += 1,
                         TokenType::FatArrow => (),
                         _ => {
-                            return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)])
+                            errs.push((ParserError::UnexpectedToken, tokens[tokprog].place));
                         }
                     }
-                    let (matchedpart, matchedparttokprog) =
-                        parse_match_row(arena, gettokrange!(tokens, tokprog..))?;
+                    let matchedpart = parse_match_row(arena, gettokrange!(tokens, tokprog..));
 
-                    tokprog += matchedparttokprog;
-                    matched.push(Box::new(matchedpart));
+                    tokprog += if matchedpart.is_err() {
+                        errs.extend(matchedpart.as_ref().unwrap_err().iter().copied());
+                        skip_next(tokens, &[TokenType::Comma, TokenType::FatArrow])
+                    } else {
+                        matchedpart.as_ref().unwrap().1
+                    };
+                    if matchedpart.is_ok() {
+                        matched.push(Box::new(matchedpart.unwrap().0));
+                    }
                 }
-                matchtype = MatchType::MultipleMatch(matched);
+                matchtype = Ok((MatchType::MultipleMatch(matched), 0));
             }
             TokenType::FatArrow => (),
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
         }
-        let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, tokprog + 1..), 0)?;
+        let expr = parse_expr(arena, gettokrange!(tokens, tokprog + 1..), 0);
+        let exprprog = if expr.is_err() {
+            errs.extend(expr.as_ref().unwrap_err().iter().copied());
+            skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
+        } else {
+            expr.as_ref().unwrap().1
+        };
         tokprog += exprprog + 1;
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
-            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
+            _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
         }
-        matches.push((matchtype, expr));
+        if expr.is_ok() && matchtype.is_ok() {
+            matches.push((matchtype.unwrap().0, expr.unwrap().0));
+        }
     }
 
-    Ok((
-        arena.alloc(Node::Expr(Expr::Match {
-            value: value,
-            matches: matches,
-        })),
-        tokprog,
-    ))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((
+            arena.alloc(Node::Expr(Expr::Match {
+                value: value.unwrap().0,
+                matches: matches,
+            })),
+            tokprog,
+        ))
+    }
 }
 
 fn parse_expr<'a, 'src>(
@@ -1792,35 +2052,73 @@ fn parse_expr<'a, 'src>(
     tokens: &[Token<'src>],
     min_bp: u8,
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
+    let safetoks = [
+        TokenType::Semicolon,
+        TokenType::Comma,
+        TokenType::RightParenthesis,
+        TokenType::RightSquareBracket,
+        TokenType::RightCurlyBracket,
+    ];
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
     let mut i = 1;
-    let mut left: &'a Node<'a, 'src> = match &tokens[0].toktype {
-        TokenType::Number(x) => arena.alloc(Node::Expr(Expr::Number(*x))),
-        TokenType::Ident(x) => arena.alloc(Node::Expr(Expr::Ident(x))),
-        TokenType::StrLiteral(x) => arena.alloc(Node::Expr(Expr::StrLiteral(x.clone()))),
-        TokenType::Operator(x) if is_nud(x) => arena.alloc(Node::Expr(Expr::Unary {
-            op: tokens[0].get_str(),
-            expr: {
-                let (expr, tokprog) = parse_expr(
+    let mut left: Option<&'a Node<'a, 'src>> = match &tokens[0].toktype {
+        TokenType::Number(x) => Some(arena.alloc(Node::Expr(Expr::Number(*x)))),
+        TokenType::Ident(x) => Some(arena.alloc(Node::Expr(Expr::Ident(x)))),
+        TokenType::StrLiteral(x) => Some(arena.alloc(Node::Expr(Expr::StrLiteral(x.clone())))),
+        TokenType::Operator(x) if is_nud(x) => {
+            let expr = {
+                let expr = parse_expr(
                     arena,
                     gettokrange!(tokens, 1..),
                     operator_precedence("PREFIX"),
-                )?;
-                i += tokprog;
+                );
+                i += if expr.is_err() {
+                    errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                    skip_next(tokens, &safetoks)
+                } else {
+                    expr.as_ref().unwrap().1
+                };
 
-                expr
-            },
-        })),
+                expr.ok()
+            };
+            if expr.is_some() {
+                Some(arena.alloc(Node::Expr(Expr::Unary {
+                    op: tokens[0].get_str(),
+                    expr: expr.unwrap().0,
+                })))
+            } else {
+                None
+            }
+        }
         TokenType::LeftParenthesis => {
-            let (l, tok_prog) = parse_expr_group(arena, &tokens[1..])?;
-            i += tok_prog;
+            let l = parse_expr_group(arena, &tokens[1..]);
+            i += if l.is_err() {
+                errs.extend(l.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                l.as_ref().unwrap().1
+            };
 
-            l
+            if l.is_ok() {
+                Some(l.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::LeftCurlyBracket => {
-            let (l, tok_prog) = parse_expr_block(arena, &tokens[1..])?;
-            i += tok_prog;
+            let l = parse_expr_block(arena, &tokens[1..]);
+            i += if l.is_err() {
+                errs.extend(l.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                l.as_ref().unwrap().1
+            };
 
-            l
+            if l.is_ok() {
+                Some(l.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::LeftSquareBracket => {
             let mut endedcorrectly = false;
@@ -1836,32 +2134,53 @@ fn parse_expr<'a, 'src>(
                     }
                     TokenType::Comma => i += 1,
                     _ if i == begin => (),
-                    _ => return Err(vec![(ParserError::NoToken, tokens[i].place)]),
+                    _ => errs.push((ParserError::NoToken, tokens[i].place)),
                 }
-                expr = parse_expr(arena, &tokens[i..], 0)?;
-                items.push(expr.0);
-                i += expr.1;
+                expr = parse_expr(arena, &tokens[i..], 0);
+                if expr.is_err() {
+                    errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                    i += skip_next(tokens, &safetoks);
+                } else {
+                    let exprprog = expr.as_ref().unwrap().1;
+                    items.push(expr.unwrap().0);
+                    i += exprprog;
+                }
             }
             if !endedcorrectly {
-                return Err(vec![(
-                    ParserError::UnclosedSquareBracket,
-                    tokens[i - 1].place,
-                )]);
+                errs.push((ParserError::UnclosedSquareBracket, tokens[i - 1].place));
             }
 
-            arena.alloc(Node::Expr(Expr::Array(items)))
+            Some(arena.alloc(Node::Expr(Expr::Array(items))))
         }
         TokenType::Keyword(s) if *s == "if" => {
-            let (l, tok_prog) = parse_if_expr(arena, &tokens)?;
-            i += tok_prog;
+            let l = parse_if_expr(arena, &tokens);
+            i += if l.is_err() {
+                errs.extend(l.as_ref().unwrap_err());
+                skip_next(tokens, &safetoks)
+            } else {
+                l.as_ref().unwrap().1
+            };
 
-            l
+            if l.is_ok() {
+                Some(l.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "return" => {
-            let (l, tok_prog) = parse_return(arena, &tokens)?;
-            i += tok_prog;
+            let l = parse_return(arena, &tokens);
+            i += if l.is_err() {
+                errs.extend(l.as_ref().unwrap_err());
+                skip_next(tokens, &safetoks)
+            } else {
+                l.as_ref().unwrap().1
+            };
 
-            l
+            if l.is_ok() {
+                Some(l.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "local" || *s == "new" => {
             let mut tokprog = 1;
@@ -1873,88 +2192,190 @@ fn parse_expr<'a, 'src>(
             };
             let (ty, tokprog2) = match parse_expr(arena, &tokens[tokprog..], 0) {
                 Ok(x) if matches!(x.0, Node::Expr(Expr::StructObj { .. })) => {
-                    (Either::Right(x.0), x.1)
+                    (Some(Either::Right(x.0)), x.1)
                 }
                 _ => {
-                    let (ty, typrog) = parse_type(&arena, &tokens[tokprog..])?;
-                    (Either::Left(ty), typrog)
+                    let ty = parse_type(&arena, &tokens[tokprog..]);
+                    if ty.is_err() {
+                        errs.extend(ty.as_ref().unwrap_err().iter().copied());
+                        (None, skip_next(tokens, &safetoks))
+                    } else {
+                        let typrog = ty.as_ref().unwrap().1;
+                        (Some(Either::Left(ty.unwrap().0)), typrog)
+                    }
                 }
             };
 
             i += tokprog + tokprog2 - 1;
 
-            arena.alloc(Node::Expr(Expr::New {
-                islocal: islocal,
-                ty: ty,
-            }))
+            if ty.is_none() {
+                None
+            } else {
+                Some(arena.alloc(Node::Expr(Expr::New {
+                    islocal: islocal,
+                    ty: ty.unwrap(),
+                })))
+            }
         }
         TokenType::Keyword(s) if *s == "move" => {
-            let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            i += exprprog;
-
-            arena.alloc(Node::Expr(Expr::Move(expr)))
+            if expr.is_ok() {
+                Some(arena.alloc(Node::Expr(Expr::Move(expr.unwrap().0))))
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "attempt" => {
-            let (expr, exprprog) = parse_attempt(arena, &tokens)?;
-            i += exprprog;
+            let expr = parse_attempt(arena, &tokens);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            expr
+            if expr.is_ok() {
+                Some(expr.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "default" => {
-            let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
-            i += exprprog;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            arena.alloc(Node::Expr(Expr::Default(expr)))
+            if expr.is_ok() {
+                Some(arena.alloc(Node::Expr(Expr::Default(expr.unwrap().0))))
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "panic" => {
-            let (expr, exprprog) = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
-            i += exprprog;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            arena.alloc(Node::Expr(Expr::Panic(expr)))
+            if expr.is_ok() {
+                Some(arena.alloc(Node::Expr(Expr::Panic(expr.unwrap().0))))
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "match" => {
-            let (expr, exprprog) = parse_match(arena, &tokens)?;
-            i += exprprog;
+            let expr = parse_match(arena, &tokens);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            expr
+            if expr.is_ok() {
+                Some(expr.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "yield" => {
-            let (expr, exprprog) = parse_yield(arena, &tokens)?;
-            i += exprprog;
+            let expr = parse_yield(arena, &tokens);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            expr
+            if expr.is_ok() {
+                Some(expr.unwrap().0)
+            } else {
+                None
+            }
         }
         TokenType::Keyword(s) if *s == "free" => {
-            let (expr, exprprog) = parse_free(arena, &tokens)?;
-            i += exprprog;
+            let expr = parse_free(arena, &tokens);
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            expr
+            if expr.is_ok() {
+                Some(expr.unwrap().0)
+            } else {
+                None
+            }
         }
-        TokenType::Keyword(s) if *s == "continue" => arena.alloc(Node::Expr(Expr::Continue)),
-        TokenType::Keyword(s) if *s == "break" => arena.alloc(Node::Expr(Expr::Break)),
+        TokenType::Keyword(s) if *s == "continue" => Some(arena.alloc(Node::Expr(Expr::Continue))),
+        TokenType::Keyword(s) if *s == "break" => Some(arena.alloc(Node::Expr(Expr::Break))),
         TokenType::Operator(s) if *s == "++" => {
-            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
 
-            i += expr.1;
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            arena.alloc(Node::Expr(Expr::IncrementPrefix(expr.0)))
+            if expr.is_ok() {
+                Some(arena.alloc(Node::Expr(Expr::IncrementPrefix(expr.unwrap().0))))
+            } else {
+                None
+            }
         }
         TokenType::Operator(s) if *s == "--" => {
-            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
 
-            i += expr.1;
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            arena.alloc(Node::Expr(Expr::DecrementPrefix(expr.0)))
+            if expr.is_ok() {
+                Some(arena.alloc(Node::Expr(Expr::DecrementPrefix(expr.unwrap().0))))
+            } else {
+                None
+            }
         }
         TokenType::Operator(s) if *s == "*" => {
-            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0)?;
+            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
 
-            i += expr.1;
+            i += if expr.is_err() {
+                errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &safetoks)
+            } else {
+                expr.as_ref().unwrap().1
+            };
 
-            arena.alloc(Node::Expr(Expr::Dereference(expr.0)))
+            if expr.is_ok() {
+                Some(arena.alloc(Node::Expr(Expr::Dereference(expr.unwrap().0))))
+            } else {
+                None
+            }
         }
-        _ => return Err(vec![(ParserError::UnexpectedToken, tokens[0].place)]),
+        _ => {
+            errs.push((ParserError::UnexpectedToken, tokens[0].place));
+            None
+        }
     };
     let mut tok_prog;
     let mut right;
@@ -1990,78 +2411,130 @@ fn parse_expr<'a, 'src>(
 
         i += 1;
 
-        left = if tok_str == "POSTFIX" {
-            match tok.toktype {
-                TokenType::LeftParenthesis => {
-                    let (left_val, tok_prog2) = parse_function_call(arena, &tokens[i - 1..], left)?;
-                    tok_prog = tok_prog2;
-                    left_val
-                }
-                TokenType::Dot | TokenType::Arrow => {
-                    let dereferencing = matches!(tok.toktype, TokenType::Arrow);
-                    tok_prog = 1;
-                    arena.alloc(Node::Expr(Expr::Member {
-                        obj: left,
-                        field: match *gettok!(tokens, i) {
-                            TokenType::Ident(s) => s,
-                            _ => return Err(vec![(ParserError::UnexpectedToken, tokens[i].place)]),
-                        },
-                        dereferencing: dereferencing,
-                    }))
-                }
-                TokenType::Operator(s) if s == "++" => {
-                    tok_prog = 0;
-                    arena.alloc(Node::Expr(Expr::IncrementPostfix(left)))
-                }
-                TokenType::Operator(s) if s == "--" => {
-                    tok_prog = 0;
-                    arena.alloc(Node::Expr(Expr::DecrementPostfix(left)))
-                }
-                TokenType::LeftSquareBracket => {
-                    let expr;
-                    (expr, tok_prog) = parse_expr(arena, &tokens[i..], 0)?;
-                    match *gettok!(tokens, tok_prog + i) {
-                        TokenType::RightSquareBracket => (),
-                        _ => {
-                            return Err(vec![(
-                                ParserError::UnclosedSquareBracket,
-                                tokens[tok_prog + i].place,
-                            )])
+        if left.is_some() {
+            left = if tok_str == "POSTFIX" {
+                match tok.toktype {
+                    TokenType::LeftParenthesis => {
+                        let left_val = parse_function_call(arena, &tokens[i - 1..], left.unwrap());
+                        tok_prog = if left_val.is_err() {
+                            errs.extend(left_val.as_ref().unwrap_err().iter().copied());
+                            skip_next(tokens, &safetoks)
+                        } else {
+                            left_val.as_ref().unwrap().1
+                        };
+                        if left_val.is_ok() {
+                            Some(left_val.unwrap().0)
+                        } else {
+                            None
                         }
                     }
-                    tok_prog += 1;
-                    arena.alloc(Node::Expr(Expr::Index {
-                        obj: left,
-                        index: expr,
-                    }))
+                    TokenType::Dot | TokenType::Arrow => {
+                        let dereferencing = matches!(tok.toktype, TokenType::Arrow);
+                        tok_prog = 1;
+                        let mut fieldname: Option<&'src str> = None;
+                        match *gettok!(tokens, i) {
+                            TokenType::Ident(s) => fieldname = Some(s),
+                            _ => errs.push((ParserError::UnexpectedToken, tokens[i].place)),
+                        }
+                        if fieldname.is_some() {
+                            Some(arena.alloc(Node::Expr(Expr::Member {
+                                obj: left.unwrap(),
+                                field: fieldname.unwrap(),
+                                dereferencing: dereferencing,
+                            })))
+                        } else {
+                            None
+                        }
+                    }
+                    TokenType::Operator(s) if s == "++" => {
+                        tok_prog = 0;
+                        Some(arena.alloc(Node::Expr(Expr::IncrementPostfix(left.unwrap()))))
+                    }
+                    TokenType::Operator(s) if s == "--" => {
+                        tok_prog = 0;
+                        Some(arena.alloc(Node::Expr(Expr::DecrementPostfix(left.unwrap()))))
+                    }
+                    TokenType::LeftSquareBracket => {
+                        let expr;
+                        expr = parse_expr(arena, &tokens[i..], 0);
+                        tok_prog = if expr.is_err() {
+                            errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                            skip_next(tokens, &safetoks)
+                        } else {
+                            expr.as_ref().unwrap().1
+                        };
+                        match *gettok!(tokens, tok_prog + i) {
+                            TokenType::RightSquareBracket => (),
+                            _ => {
+                                errs.push((
+                                    ParserError::UnclosedSquareBracket,
+                                    tokens[tok_prog + i].place,
+                                ));
+                            }
+                        }
+                        tok_prog += 1;
+                        if expr.is_ok() {
+                            Some(arena.alloc(Node::Expr(Expr::Index {
+                                obj: left.unwrap(),
+                                index: expr.unwrap().0,
+                            })))
+                        } else {
+                            None
+                        }
+                    }
+                    TokenType::LeftCurlyBracket
+                        if matches!(left.unwrap(), Node::Expr(Expr::Member { .. }))
+                            || matches!(left.unwrap(), Node::Expr(Expr::Ident(_))) =>
+                    {
+                        let obj = parse_struct_obj(arena, &tokens[i - 1..], left.unwrap());
+                        tok_prog = if obj.is_err() {
+                            errs.extend(obj.as_ref().unwrap_err().iter().copied());
+                            skip_next(tokens, &safetoks)
+                        } else {
+                            obj.as_ref().unwrap().1
+                        };
+                        if obj.is_ok() {
+                            Some(obj.unwrap().0)
+                        } else {
+                            None
+                        }
+                    }
+                    TokenType::LeftCurlyBracket => {
+                        return Ok((left.unwrap(), i - 1));
+                    }
+                    _ => unreachable!(),
                 }
-                TokenType::LeftCurlyBracket
-                    if matches!(left, Node::Expr(Expr::Member { .. }))
-                        || matches!(left, Node::Expr(Expr::Ident(_))) =>
-                {
-                    let (obj, iprog) = parse_struct_obj(arena, &tokens[i - 1..], left)?;
-                    tok_prog = iprog;
-                    obj
+            } else {
+                right = parse_expr(arena, &tokens[i..], prec);
+                tok_prog = if right.is_err() {
+                    errs.extend(right.as_ref().unwrap_err().iter().copied());
+                    skip_next(tokens, &safetoks)
+                } else {
+                    right.as_ref().unwrap().1
+                };
+
+                if right.is_ok() {
+                    Some(arena.alloc(Node::Expr(Expr::Binary {
+                        op: op_str,
+                        left: left.unwrap(),
+                        right: right.unwrap().0,
+                    })))
+                } else {
+                    None
                 }
-                TokenType::LeftCurlyBracket => {
-                    return Ok((left, i - 1));
-                }
-                _ => unreachable!(),
             }
         } else {
-            (right, tok_prog) = parse_expr(arena, &tokens[i..], prec)?;
-
-            arena.alloc(Node::Expr(Expr::Binary {
-                op: op_str,
-                left: left,
-                right: right,
-            }))
+            tok_prog = skip_next(tokens, &safetoks);
         };
 
         i += tok_prog;
     }
 
-    Ok((left, i))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((left.unwrap(), i))
+    }
 }
 
 #[cfg(test)]
