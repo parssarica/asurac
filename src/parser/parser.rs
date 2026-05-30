@@ -121,6 +121,7 @@ pub enum Expr<'a, 'src> {
     Ident(&'src str),
     StrLiteral(Cow<'src, [u8]>),
     Tuple(Vec<&'a Node<'a, 'src>>),
+    Boolean(bool),
     Binary {
         op: Cow<'src, str>,
         left: &'a Node<'a, 'src>,
@@ -2262,6 +2263,10 @@ fn parse_expr<'a, 'src>(
         TokenType::Number(x) => Some(arena.alloc(Node::Expr(Expr::Number(*x)))),
         TokenType::Ident(x) => Some(arena.alloc(Node::Expr(Expr::Ident(x)))),
         TokenType::StrLiteral(x) => Some(arena.alloc(Node::Expr(Expr::StrLiteral(x.clone())))),
+        TokenType::Keyword(x) if *x == "false" => {
+            Some(arena.alloc(Node::Expr(Expr::Boolean(false))))
+        }
+        TokenType::Keyword(x) if *x == "true" => Some(arena.alloc(Node::Expr(Expr::Boolean(true)))),
         TokenType::Operator(x) if is_nud(x) => {
             let expr = {
                 let expr = parse_expr(
@@ -4853,7 +4858,7 @@ mod tests {
                     returntype: Some(Type::Normal("bool")),
                     body: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
                         Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
-                            arena.alloc(Node::Expr(Expr::Ident("true")))
+                            arena.alloc(Node::Expr(Expr::Boolean(true)))
                         ))))
                     ))]))),
                     ispublic: true,
@@ -4929,6 +4934,24 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(
                 arena.alloc(Node::Expr(Expr::Break))
             )))]
+        );
+    }
+
+    #[test]
+    fn parse_bool_test() {
+        let tokens = lexer(b"false || true").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: Cow::Borrowed("||"),
+                left: arena.alloc(Node::Expr(Expr::Boolean(false))),
+                right: arena.alloc(Node::Expr(Expr::Boolean(true))),
+            }))
         );
     }
 
