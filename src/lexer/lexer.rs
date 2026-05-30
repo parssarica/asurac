@@ -13,6 +13,7 @@ pub enum TokenType<'src> {
     Keyword(&'src str),
     Operator(&'src str),
     Number(u64),
+    FloatingPoint(f64),
     StrLiteral(Cow<'src, [u8]>),
     Colon,
     Semicolon,
@@ -47,6 +48,7 @@ impl<'src> Token<'src> {
             TokenType::Keyword(ref s) => Cow::Borrowed(s),
             TokenType::Operator(ref s) => Cow::Borrowed(s),
             TokenType::Number(n) => Cow::Owned(format!("{}", n)),
+            TokenType::FloatingPoint(n) => Cow::Owned(format!("{}", n)),
             TokenType::StrLiteral(ref n) => Cow::Owned(String::from_utf8_lossy(n).to_string()),
             TokenType::Colon => Cow::Borrowed(":"),
             TokenType::Semicolon => Cow::Borrowed(";"),
@@ -115,6 +117,7 @@ fn parse_number(file: &[u8], token: &mut TokenType) -> Option<usize> {
     let mut base = 10;
     let mut begin = 0;
     let mut underscore_seen = false;
+    let mut floatingpoint = false;
     let s: Cow<'_, str>;
 
     loop {
@@ -134,9 +137,14 @@ fn parse_number(file: &[u8], token: &mut TokenType) -> Option<usize> {
         end += 1;
 
         if (!c.is_ascii_digit() && !(base == 16 && c.is_ascii_hexdigit()))
-            && !(i == 1 && (c == b'b' || c == b'x' || c == b'o'))
+            && !(i == 1 && (c == b'b' || c == b'x' || c == b'o' || c == b'.'))
         {
             end -= 1;
+            if i == 2 && file[1] == b'.' {
+                floatingpoint = false;
+                end -= 1;
+                i -= 1;
+            }
             break;
         }
 
@@ -155,6 +163,10 @@ fn parse_number(file: &[u8], token: &mut TokenType) -> Option<usize> {
             };
         }
 
+        if i == 1 && c == b'.' {
+            floatingpoint = true;
+        }
+
         i += 1;
     }
 
@@ -164,7 +176,11 @@ fn parse_number(file: &[u8], token: &mut TokenType) -> Option<usize> {
         Cow::Owned((str::from_utf8(&file[begin..end]).unwrap()).replace("_", ""))
     };
 
-    *token = TokenType::Number(u64::from_str_radix(&s, base).ok()?);
+    *token = if floatingpoint {
+        TokenType::FloatingPoint(s.parse::<f64>().ok()?)
+    } else {
+        TokenType::Number(u64::from_str_radix(&s, base).ok()?)
+    };
 
     Some(i)
 }
@@ -1010,6 +1026,55 @@ mod tests {
                     },
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn lexer_test14() {
+        let txt = b"3.14 3..14";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::FloatingPoint(3.14),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Number(3),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(6),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::DotDot,
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(7),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+                Token {
+                    toktype: TokenType::Number(14),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(9),
+                        endline: None,
+                        endcol: None,
+                    }
+                },
+            ],
         );
     }
 }

@@ -118,6 +118,7 @@ pub enum Stmt<'a, 'src> {
 #[derive(Debug, PartialEq)]
 pub enum Expr<'a, 'src> {
     Number(u64),
+    FloatingPoint(f64),
     Ident(&'src str),
     StrLiteral(Cow<'src, [u8]>),
     Tuple(Vec<&'a Node<'a, 'src>>),
@@ -2261,6 +2262,7 @@ fn parse_expr<'a, 'src>(
     let mut i = 1;
     let mut left: Option<&'a Node<'a, 'src>> = match &tokens[0].toktype {
         TokenType::Number(x) => Some(arena.alloc(Node::Expr(Expr::Number(*x)))),
+        TokenType::FloatingPoint(x) => Some(arena.alloc(Node::Expr(Expr::FloatingPoint(*x)))),
         TokenType::Ident(x) => Some(arena.alloc(Node::Expr(Expr::Ident(x)))),
         TokenType::StrLiteral(x) => Some(arena.alloc(Node::Expr(Expr::StrLiteral(x.clone())))),
         TokenType::Keyword(x) if *x == "false" => {
@@ -3039,6 +3041,20 @@ mod tests {
                     })),
                 })),
             })),
+        );
+    }
+
+    #[test]
+    fn parse_expr_test12() {
+        let arena = Arena::new();
+
+        let tokens: Vec<Token> = lexer(b"3.14").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            arena.alloc(Node::Expr(Expr::FloatingPoint(3.14))),
         );
     }
 
