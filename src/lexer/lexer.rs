@@ -14,6 +14,7 @@ pub enum TokenType<'src> {
     Operator(&'src str),
     Number(u64),
     FloatingPoint(f64),
+    CharLiteral(u8),
     StrLiteral(Cow<'src, [u8]>),
     Colon,
     Semicolon,
@@ -32,7 +33,7 @@ pub enum TokenType<'src> {
     Undefined,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum LexerError {
     InvalidToken,
     UnclosedStringLiteral,
@@ -50,6 +51,7 @@ impl<'src> Token<'src> {
             TokenType::Number(n) => Cow::Owned(format!("{}", n)),
             TokenType::FloatingPoint(n) => Cow::Owned(format!("{}", n)),
             TokenType::StrLiteral(ref n) => Cow::Owned(String::from_utf8_lossy(n).to_string()),
+            TokenType::CharLiteral(ref n) => Cow::Owned(format!("{}", n)),
             TokenType::Colon => Cow::Borrowed(":"),
             TokenType::Semicolon => Cow::Borrowed(";"),
             TokenType::LeftParenthesis => Cow::Borrowed("("),
@@ -230,6 +232,91 @@ fn parse_operator<'src>(
     Some(i)
 }
 
+fn parse_special_char<'src>(file: &'src [u8]) -> (Result<u8, LexerError>, usize) {
+    let mut i = 0;
+    (
+        Ok(match file[0] {
+            b'a' => 0x07,
+            b'b' => 0x08,
+            b'f' => 0x0C,
+            b'n' => 0x0A,
+            b'r' => 0x0D,
+            b't' => 0x09,
+            b'v' => 0x0B,
+            b'0' => 0x00,
+            b'1' => 0x01,
+            b'2' => 0x02,
+            b'3' => 0x03,
+            b'4' => 0x04,
+            b'5' => 0x05,
+            b'6' => 0x06,
+            b'7' => 0x07,
+            b'\\' => 0x5C,
+            b'x' => {
+                let mut ch = file[i + 1];
+                let old_i = i;
+
+                while (ch >= b'0' && ch <= b'9')
+                    || (ch >= b'A' && ch <= b'F')
+                    || (ch >= b'a' && ch <= b'f')
+                {
+                    i += 1;
+                    ch = file[i + 1];
+                }
+
+                if old_i == i {
+                    i += 1;
+                    return (Err(LexerError::InvalidHexCode), i);
+                }
+
+                let res = u8::from_str_radix(str::from_utf8(&file[old_i + 1..i + 1]).unwrap(), 16);
+
+                if res.is_err() {
+                    i += 1;
+                    return (Err(LexerError::InvalidHexCode), i);
+                }
+
+                res.unwrap()
+            }
+            _ => {
+                i += 1;
+                return (Err(LexerError::InvalidEscape), i);
+            }
+        }),
+        i,
+    )
+}
+
+fn parse_char_literal<'src>(file: &'src [u8]) -> (Result<u8, LexerError>, usize) {
+    let mut i;
+    let ch = if file[0] == b'\\' {
+        if file.len() < 2 {
+            return (Err(LexerError::InvalidEscape), 1);
+        }
+        let ch = parse_special_char(&file[1..]);
+        if ch.0.is_err() {
+            return (ch.0, ch.1 + 1);
+        } else {
+            i = ch.1 + 2;
+        }
+        ch.0.unwrap()
+    } else {
+        i = 1;
+        file[0]
+    };
+
+    (
+        match file.get(i) {
+            Some(n) if *n == b'\'' => Ok(ch),
+            _ => {
+                i -= 1;
+                Err(LexerError::UnclosedStringLiteral)
+            }
+        },
+        i + 1,
+    )
+}
+
 pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
@@ -315,62 +402,14 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
 
                     i += 1;
 
-                    let nextch = file[i];
+                    let ch = parse_special_char(&file[i..]);
+                    i += ch.1;
 
-                    s.push(match nextch {
-                        b'a' => 0x07,
-                        b'b' => 0x08,
-                        b'f' => 0x0C,
-                        b'n' => 0x0A,
-                        b'r' => 0x0D,
-                        b't' => 0x09,
-                        b'v' => 0x0B,
-                        b'0' => 0x00,
-                        b'1' => 0x01,
-                        b'2' => 0x02,
-                        b'3' => 0x03,
-                        b'4' => 0x04,
-                        b'5' => 0x05,
-                        b'6' => 0x06,
-                        b'7' => 0x07,
-                        b'\\' => 0x5C,
-                        b'x' => {
-                            let mut ch = file[i + 1];
-                            let old_i = i;
-
-                            while (ch >= b'0' && ch <= b'9')
-                                || (ch >= b'A' && ch <= b'F')
-                                || (ch >= b'a' && ch <= b'f')
-                            {
-                                i += 1;
-                                ch = file[i + 1];
-                            }
-
-                            if old_i == i {
-                                errors.push((LexerError::InvalidHexCode, place));
-                                i += 1;
-                                continue 'main;
-                            }
-
-                            let res = u8::from_str_radix(
-                                str::from_utf8(&file[old_i + 1..i + 1]).unwrap(),
-                                16,
-                            );
-
-                            if res.is_err() {
-                                errors.push((LexerError::InvalidHexCode, place));
-                                i += 1;
-                                continue 'main;
-                            }
-
-                            res.unwrap()
-                        }
-                        _ => {
-                            errors.push((LexerError::InvalidEscape, place));
-                            i += 1;
-                            continue 'main;
-                        }
-                    });
+                    if ch.0.is_err() {
+                        errors.push((ch.0.unwrap_err(), place));
+                    } else {
+                        s.push(ch.0.unwrap());
+                    }
                 } else {
                     match strbuf {
                         Some(ref mut x) => {
@@ -418,6 +457,19 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
 
                     if errors_occured {
                         continue 'main;
+                    }
+                }
+                b'\'' => {
+                    if i + 1 >= file.len() {
+                        errors.push((LexerError::UnclosedStringLiteral, place));
+                        continue 'main;
+                    }
+                    let ch = parse_char_literal(&file[i + 1..]);
+                    i += ch.1 + 1;
+                    if ch.0.is_err() {
+                        errors.push((ch.0.unwrap_err(), place));
+                    } else {
+                        token = TokenType::CharLiteral(ch.0.unwrap());
                     }
                 }
                 b':' => {
@@ -1075,6 +1127,46 @@ mod tests {
                     }
                 },
             ],
+        );
+    }
+
+    #[test]
+    fn lexer_test15() {
+        let txt = b"'a' '\\x1b' '\\\\'";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::CharLiteral(97),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(1),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::CharLiteral(27),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(5),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+                Token {
+                    toktype: TokenType::CharLiteral(92),
+                    place: CodePlace {
+                        beginline: 1,
+                        begincol: Some(12),
+                        endline: None,
+                        endcol: None,
+                    },
+                },
+            ]
         );
     }
 }

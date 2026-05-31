@@ -123,6 +123,7 @@ pub enum Expr<'a, 'src> {
     StrLiteral(Cow<'src, [u8]>),
     Tuple(Vec<&'a Node<'a, 'src>>),
     Boolean(bool),
+    CharLiteral(u8),
     Binary {
         op: Cow<'src, str>,
         left: &'a Node<'a, 'src>,
@@ -2269,6 +2270,7 @@ fn parse_expr<'a, 'src>(
             Some(arena.alloc(Node::Expr(Expr::Boolean(false))))
         }
         TokenType::Keyword(x) if *x == "true" => Some(arena.alloc(Node::Expr(Expr::Boolean(true)))),
+        TokenType::CharLiteral(x) => Some(arena.alloc(Node::Expr(Expr::CharLiteral(*x)))),
         TokenType::Operator(x) if is_nud(x) => {
             let expr = {
                 let expr = parse_expr(
@@ -3048,13 +3050,17 @@ mod tests {
     fn parse_expr_test12() {
         let arena = Arena::new();
 
-        let tokens: Vec<Token> = lexer(b"3.14").unwrap();
+        let tokens: Vec<Token> = lexer(b"3.14 + 'a'").unwrap();
 
         let output = parse_expr(&arena, &tokens, 0);
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::FloatingPoint(3.14))),
+            arena.alloc(Node::Expr(Expr::Binary {
+                op: Cow::Borrowed("+"),
+                left: arena.alloc(Node::Expr(Expr::FloatingPoint(3.14))),
+                right: arena.alloc(Node::Expr(Expr::CharLiteral(97))),
+            }))
         );
     }
 
