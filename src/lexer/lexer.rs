@@ -354,12 +354,7 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
         j += i - last_i;
         last_i = i;
 
-        place = CodePlace {
-            beginline: line,
-            begincol: Some(j),
-            endline: None,
-            endcol: None,
-        };
+        place = CodePlace::new(line, j);
 
         token = TokenType::Undefined;
         errors_occured = false;
@@ -636,66 +631,31 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Keyword("const"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 1),
                 },
                 Token {
                     toktype: TokenType::Ident("variable"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(7),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 7),
                 },
                 Token {
                     toktype: TokenType::Colon,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(15),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 15),
                 },
                 Token {
                     toktype: TokenType::Ident("u32"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(17),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 17),
                 },
                 Token {
                     toktype: TokenType::Operator("="),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(21),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 21),
                 },
                 Token {
                     toktype: TokenType::Number(314),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(23),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 23),
                 },
                 Token {
                     toktype: TokenType::Semicolon,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(26),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 26),
                 }
             ],
             "Lexer produced wrong tokens."
@@ -710,15 +670,7 @@ mod tests {
         assert!(tokens.is_err(), "Lexer didn't fail.");
         assert_eq!(
             tokens.unwrap_err(),
-            vec![(
-                LexerError::InvalidToken,
-                CodePlace {
-                    beginline: 1,
-                    begincol: Some(7),
-                    endline: None,
-                    endcol: None,
-                }
-            )],
+            vec![(LexerError::InvalidToken, CodePlace::new(1, 7))],
             "Lexer produced the wrong error."
         );
     }
@@ -731,15 +683,7 @@ mod tests {
         assert!(tokens.is_err(), "Lexer didn't fail.");
         assert_eq!(
             tokens.unwrap_err(),
-            vec![(
-                LexerError::UnclosedStringLiteral,
-                CodePlace {
-                    beginline: 1,
-                    begincol: Some(11),
-                    endline: None,
-                    endcol: None,
-                }
-            )],
+            vec![(LexerError::UnclosedStringLiteral, CodePlace::new(1, 11))],
             "Lexer produced the wrong error."
         );
     }
@@ -755,39 +699,19 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Ident("x"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 1),
                 },
                 Token {
                     toktype: TokenType::Operator("="),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(3),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 3),
                 },
                 Token {
                     toktype: TokenType::StrLiteral(Cow::Borrowed("abc".as_bytes())),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(5),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 5),
                 },
                 Token {
                     toktype: TokenType::Semicolon,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(10),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 10),
                 },
             ],
             "Lexer produced wrong tokens."
@@ -804,12 +728,7 @@ mod tests {
             tokens.unwrap(),
             vec![Token {
                 toktype: TokenType::StrLiteral(Cow::Owned("abc\n".as_bytes().to_vec())),
-                place: CodePlace {
-                    beginline: 1,
-                    begincol: Some(1),
-                    endline: None,
-                    endcol: None,
-                },
+                place: CodePlace::new(1, 1),
             },],
             "Lexer produced wrong tokens."
         );
@@ -823,15 +742,7 @@ mod tests {
         assert!(tokens.is_err(), "Lexer didn't fail.");
         assert_eq!(
             tokens.unwrap_err(),
-            vec![(
-                LexerError::UnclosedStringLiteral,
-                CodePlace {
-                    beginline: 1,
-                    begincol: Some(1),
-                    endline: None,
-                    endcol: None
-                }
-            )],
+            vec![(LexerError::UnclosedStringLiteral, CodePlace::new(1, 1))],
             "Lexer produced wrong tokens."
         );
     }
@@ -847,21 +758,11 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Ident("pri"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 1),
                 },
                 Token {
                     toktype: TokenType::Ident("ntf"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(5),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 5),
                 }
             ],
             "Lexer produced wrong tokens."
@@ -879,12 +780,7 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::StrLiteral(Cow::Owned("\x07 \x08 \x0c \x0a \x0d \x09 \x0b \x00 \x01 \x02 \x03 \x04 \x05 \x06 \x07 \\ \x1b".as_bytes().to_vec())),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 1),
                 },
             ],
             "Lexer produced wrong tokens."
@@ -902,30 +798,15 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Number(123),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 1)
                 },
                 Token {
                     toktype: TokenType::Operator("+"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(5),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 5)
                 },
                 Token {
                     toktype: TokenType::Number(456),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(7),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 7)
                 },
             ],
             "Lexer produced wrong tokens."
@@ -943,21 +824,11 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Operator("!"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 1)
                 },
                 Token {
                     toktype: TokenType::Ident("maybe_val"),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(2),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 2)
                 },
             ],
             "Lexer produced wrong tokens."
@@ -975,39 +846,19 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Number(314),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 1)
                 },
                 Token {
                     toktype: TokenType::Number(0xDEADBEEF),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(13),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 13)
                 },
                 Token {
                     toktype: TokenType::Number(314),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(24),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 24)
                 },
                 Token {
                     toktype: TokenType::Number(314159265),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(30),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 30)
                 },
             ],
             "Lexer produced wrong tokens."
@@ -1034,48 +885,23 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::Arrow,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 1),
                 },
                 Token {
                     toktype: TokenType::FatArrow,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(4),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 4),
                 },
                 Token {
                     toktype: TokenType::Dot,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(7),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 7),
                 },
                 Token {
                     toktype: TokenType::Underscore,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(9),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 9),
                 },
                 Token {
                     toktype: TokenType::DotDot,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(11),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 11),
                 },
             ]
         );
@@ -1092,39 +918,19 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::FloatingPoint(3.14),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 1)
                 },
                 Token {
                     toktype: TokenType::Number(3),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(6),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 6)
                 },
                 Token {
                     toktype: TokenType::DotDot,
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(7),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 7)
                 },
                 Token {
                     toktype: TokenType::Number(14),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(9),
-                        endline: None,
-                        endcol: None,
-                    }
+                    place: CodePlace::new(1, 9)
                 },
             ],
         );
@@ -1141,30 +947,15 @@ mod tests {
             vec![
                 Token {
                     toktype: TokenType::CharLiteral(97),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(1),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 1),
                 },
                 Token {
                     toktype: TokenType::CharLiteral(27),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(5),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 5),
                 },
                 Token {
                     toktype: TokenType::CharLiteral(92),
-                    place: CodePlace {
-                        beginline: 1,
-                        begincol: Some(12),
-                        endline: None,
-                        endcol: None,
-                    },
+                    place: CodePlace::new(1, 12),
                 },
             ]
         );

@@ -22,71 +22,66 @@ fn main() {
             compiler::CompileError::Lexer(e) => match e.0 {
                 lexer::lexer::LexerError::InvalidToken => println!(
                     "ERROR: Invalid token found at line {}, column {}.",
-                    e.1.beginline,
-                    e.1.begincol.unwrap()
+                    e.1.line, e.1.col
                 ),
                 lexer::lexer::LexerError::UnclosedStringLiteral => println!(
                     "ERROR: Unclosed string literal found at line {}, column {}.",
-                    e.1.beginline,
-                    e.1.begincol.unwrap()
+                    e.1.line, e.1.col
                 ),
                 lexer::lexer::LexerError::InvalidEscape => println!(
                     "ERROR: Invalid escape character found at line {}, column {}.",
-                    e.1.beginline,
-                    e.1.begincol.unwrap()
+                    e.1.line, e.1.col
                 ),
                 lexer::lexer::LexerError::InvalidHexCode => println!(
                     "ERROR: Invalid hex code found at line {}, column {}.",
-                    e.1.beginline,
-                    e.1.begincol.unwrap()
+                    e.1.line, e.1.col
                 ),
                 lexer::lexer::LexerError::NonUTF8Character => println!(
                     "ERROR: Non UTF8 character found at line {}, column {}.",
-                    e.1.beginline,
-                    e.1.begincol.unwrap()
+                    e.1.line, e.1.col
                 ),
             },
             compiler::CompileError::Parser(e) => match e.0 {
                 parser::parser::ParserError::UnexpectedToken => {
-                    println!("Unexpected token found at line {}.", e.1.beginline)
+                    println!("Unexpected token found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::NoToken => {
-                    println!("No token found at line {}.", e.1.beginline)
+                    println!("No token found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::UnclosedParenthesis => {
-                    println!("Unclosed Parenthesis found at line {}.", e.1.beginline)
+                    println!("Unclosed Parenthesis found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::UnclosedCurlyBracket => {
-                    println!("Unclosed Curly Bracket found at line {}.", e.1.beginline)
+                    println!("Unclosed Curly Bracket found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::UnclosedSquareBracket => {
-                    println!("Unclosed Square Bracket found at line {}.", e.1.beginline)
+                    println!("Unclosed Square Bracket found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::UnexpectedField => {
-                    println!("Unexpected Field found at line {}.", e.1.beginline)
+                    println!("Unexpected Field found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::FieldUsedAgain => {
-                    println!("Field Used Again found at line {}.", e.1.beginline)
+                    println!("Field Used Again found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::MissingField => {
-                    println!("Missing Field found at line {}.", e.1.beginline)
+                    println!("Missing Field found at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::ExpectedSemicolon => {
-                    println!("Expected Semicolon at line {}.", e.1.beginline)
+                    println!("Expected Semicolon at line {}.", e.1.line)
                 }
                 parser::parser::ParserError::UnexpectedMatchType => {
-                    println!("Unexpected Match Type found at line {}.", e.1.beginline)
+                    println!("Unexpected Match Type found at line {}.", e.1.line)
                 }
             },
             compiler::CompileError::SymbolTable(e) => match e.0 {
                 symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {
-                    println!("Function declaration found at line {}.", e.1.beginline)
+                    println!("Function declaration found at line {}.", e.1.line)
                 }
                 symtablegen::symtablegen::SymbolTableError::StructDeclInScope => {
-                    println!("Struct declaration found at line {}.", e.1.beginline)
+                    println!("Struct declaration found at line {}.", e.1.line)
                 }
                 symtablegen::symtablegen::SymbolTableError::EnumDeclInScope => {
-                    println!("Enum declaration found at line {}.", e.1.beginline)
+                    println!("Enum declaration found at line {}.", e.1.line)
                 }
             },
         });

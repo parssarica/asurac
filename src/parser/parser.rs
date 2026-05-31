@@ -2778,12 +2778,7 @@ mod tests {
             **tok,
             Token {
                 toktype: TokenType::Number(123),
-                place: CodePlace {
-                    beginline: 1,
-                    begincol: Some(5),
-                    endline: None,
-                    endcol: None,
-                },
+                place: CodePlace::new(1, 5),
             }
         );
         Ok(())
@@ -4988,33 +4983,9 @@ mod tests {
         assert_eq!(
             output.expect_err("Function didn't fail."),
             vec![
-                (
-                    ParserError::UnexpectedToken,
-                    CodePlace {
-                        beginline: 1,
-                        begincol: Some(9),
-                        endline: None,
-                        endcol: None,
-                    }
-                ),
-                (
-                    ParserError::UnexpectedToken,
-                    CodePlace {
-                        beginline: 1,
-                        begincol: Some(11),
-                        endline: None,
-                        endcol: None,
-                    }
-                ),
-                (
-                    ParserError::UnexpectedToken,
-                    CodePlace {
-                        beginline: 1,
-                        begincol: Some(11),
-                        endline: None,
-                        endcol: None,
-                    }
-                )
+                (ParserError::UnexpectedToken, CodePlace::new(1, 9)),
+                (ParserError::UnexpectedToken, CodePlace::new(1, 11)),
+                (ParserError::UnexpectedToken, CodePlace::new(1, 11))
             ],
         );
     }
@@ -5029,15 +5000,7 @@ mod tests {
 
         assert_eq!(
             output.expect_err("Function didn't fail."),
-            vec![(
-                ParserError::UnexpectedToken,
-                CodePlace {
-                    beginline: 1,
-                    begincol: Some(8),
-                    endline: None,
-                    endcol: None,
-                }
-            ),],
+            vec![(ParserError::UnexpectedToken, CodePlace::new(1, 8)),],
         );
     }
 }
