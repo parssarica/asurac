@@ -6,6 +6,7 @@ mod common;
 mod compiler;
 mod lexer;
 mod parser;
+mod symtablegen;
 
 fn main() {
     let args = cli::Args::parse();
@@ -75,6 +76,17 @@ fn main() {
                 }
                 parser::parser::ParserError::UnexpectedMatchType => {
                     println!("Unexpected Match Type found at line {}.", e.1.beginline)
+                }
+            },
+            compiler::CompileError::SymbolTable(e) => match e.0 {
+                symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {
+                    println!("Function declaration found at line {}.", e.1.beginline)
+                }
+                symtablegen::symtablegen::SymbolTableError::StructDeclInScope => {
+                    println!("Struct declaration found at line {}.", e.1.beginline)
+                }
+                symtablegen::symtablegen::SymbolTableError::EnumDeclInScope => {
+                    println!("Enum declaration found at line {}.", e.1.beginline)
                 }
             },
         });
