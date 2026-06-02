@@ -177,7 +177,10 @@ pub enum Expr<'a, 'src> {
         elsebranch: Option<&'a Node<'a, 'src>>,
         pos: CodePlace,
     },
-    Block(Vec<&'a Node<'a, 'src>>),
+    Block {
+        expr: Vec<&'a Node<'a, 'src>>,
+        pos: CodePlace,
+    },
     Call {
         func: &'a Node<'a, 'src>,
         args: Vec<&'a Node<'a, 'src>>,
@@ -409,9 +412,12 @@ fn parse_type<'a, 'src>(
                 tokprog += 1;
             }
             parsedtype = Some(if types.len() == 0 {
-                Type::Unit
+                Type::Unit(tokens[0].place)
             } else {
-                Type::Tuple(types)
+                Type::Tuple {
+                    ty: types,
+                    pos: tokens[0].place,
+                }
             });
 
             tokprog += 1;
@@ -464,11 +470,13 @@ fn parse_type<'a, 'src>(
                 parsedtype = Some(if isslice {
                     Type::Slice {
                         slicetype: Box::new(arrtype.unwrap().0),
+                        pos: tokens[0].place,
                     }
                 } else {
                     Type::Array {
                         size: arrsize,
                         arrtype: Box::new(arrtype.unwrap().0),
+                        pos: tokens[0].place,
                     }
                 });
             }
@@ -528,8 +536,12 @@ fn parse_type<'a, 'src>(
                     Some(s) => Type::Generic {
                         genericname: x,
                         generictype: s,
+                        pos: tokens[0].place,
                     },
-                    None => Type::Normal(x),
+                    None => Type::Normal {
+                        name: x,
+                        pos: tokens[0].place,
+                    },
                 },
                 None => parsedtype.unwrap(),
             })
@@ -541,12 +553,18 @@ fn parse_type<'a, 'src>(
             match tok.toktype {
                 TokenType::Operator(s) if s == "*" => {
                     if errs.len() == 0 {
-                        parsedcur = Some(Type::Pointer(Box::new(parsedcur.unwrap())))
+                        parsedcur = Some(Type::Pointer {
+                            ty: Box::new(parsedcur.unwrap()),
+                            pos: tokens[0].place,
+                        })
                     }
                 }
                 TokenType::Operator(s) if s == "?" => {
                     if errs.len() == 0 {
-                        parsedcur = Some(Type::Optional(Box::new(parsedcur.unwrap())))
+                        parsedcur = Some(Type::Optional {
+                            ty: Box::new(parsedcur.unwrap()),
+                            pos: tokens[0].place,
+                        })
                     }
                 }
                 TokenType::Dot => {
@@ -563,6 +581,7 @@ fn parse_type<'a, 'src>(
                                     ""
                                 }
                             },
+                            pos: tokens[0].place,
                         });
                     }
                     tokprog += 1;
@@ -1339,7 +1358,7 @@ fn parse_defer<'a, 'src>(
     }
     Ok((
         arena.alloc(Node::Stmt(Stmt::Defer {
-            expr: expr,
+            stmt: expr,
             pos: tokens[0].place,
         })),
         exprtokprog + 1,
@@ -1355,7 +1374,7 @@ fn parse_free<'a, 'src>(
     Ok((
         arena.alloc(Node::Expr(Expr::Free {
             expr: expr,
-            pos: pos,
+            pos: tokens[0].place,
         })),
         exprtokprog,
     ))
@@ -1370,7 +1389,7 @@ fn parse_yield<'a, 'src>(
     Ok((
         arena.alloc(Node::Expr(Expr::Yield {
             expr: expr,
-            pos: pos,
+            pos: tokens[0].place,
         })),
         exprtokprog,
     ))
@@ -1731,7 +1750,7 @@ fn is_postfix(s: &str) -> bool {
 fn expr_require_semicolon<'a, 'src>(s: &'a Node<'a, 'src>) -> bool {
     match s {
         Node::Expr(Expr::If { .. })
-        | Node::Expr(Expr::Block(_))
+        | Node::Expr(Expr::Block { .. })
         | Node::Expr(Expr::Match { .. })
         | Node::Expr(Expr::Attempt { .. }) => false,
         _ => true,
@@ -2278,14 +2297,21 @@ fn parse_match_row<'a, 'src>(
                         begin: begin,
                         end: end,
                         inclusive: isinclusive,
+                        pos: tokens[0].place,
                     }
                 }
                 TokenType::Underscore => {
                     tokprog += 1;
-                    MatchType::AnyMatch
+                    MatchType::AnyMatch(tokens[0].place)
                 }
-                TokenType::FatArrow => MatchType::SingleMatch(begin.unwrap()),
-                TokenType::Comma => MatchType::SingleMatch(begin.unwrap()),
+                TokenType::FatArrow => MatchType::SingleMatch {
+                    matched: begin.unwrap(),
+                    pos: tokens[0].place,
+                },
+                TokenType::Comma => MatchType::SingleMatch {
+                    matched: begin.unwrap(),
+                    pos: tokens[0].place,
+                },
                 _ => {
                     errs.push((ParserError::UnexpectedToken, tokens[tokprog].place));
                     return Err(errs);
@@ -2330,6 +2356,7 @@ fn parse_match<'a, 'src>(
 
     while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
         let mut matchtype = parse_match_row(arena, gettokrange!(tokens, tokprog..));
+        let matchtokprog = tokprog;
         tokprog += if matchtype.is_err() {
             errs.extend(matchtype.as_ref().unwrap_err().iter().copied());
             skip_next(tokens, &[TokenType::Comma, TokenType::FatArrow])
@@ -2339,7 +2366,7 @@ fn parse_match<'a, 'src>(
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => {
                 if matchtype.is_ok() {
-                    if matches!(matchtype.as_ref().unwrap().0, MatchType::AnyMatch) {
+                    if matches!(matchtype.as_ref().unwrap().0, MatchType::AnyMatch(_)) {
                         errs.push((ParserError::UnexpectedMatchType, tokens[tokprog].place));
                     }
                 }
@@ -2368,7 +2395,13 @@ fn parse_match<'a, 'src>(
                         matched.push(Box::new(matchedpart.unwrap().0));
                     }
                 }
-                matchtype = Ok((MatchType::MultipleMatch(matched), 0));
+                matchtype = Ok((
+                    MatchType::MultipleMatch {
+                        matched: matched,
+                        pos: tokens[matchtokprog].place,
+                    },
+                    0,
+                ));
             }
             TokenType::FatArrow => (),
             _ => return Err(vec![(ParserError::UnexpectedToken, tokens[tokprog].place)]),
@@ -2902,7 +2935,7 @@ fn parse_expr<'a, 'src>(
                     }
                     TokenType::LeftCurlyBracket
                         if matches!(left.unwrap(), Node::Expr(Expr::Member { .. }))
-                            || matches!(left.unwrap(), Node::Expr(Expr::Ident(_))) =>
+                            || matches!(left.unwrap(), Node::Expr(Expr::Ident { .. })) =>
                     {
                         let obj = parse_struct_obj(arena, &tokens[i - 1..], left.unwrap());
                         tok_prog = if obj.is_err() {
@@ -3019,8 +3052,14 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: Cow::Borrowed("+"),
-                left: arena.alloc(Node::Expr(Expr::Number(12))),
-                right: arena.alloc(Node::Expr(Expr::Number(34))),
+                left: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 12,
+                    pos: CodePlace::new(1, 1)
+                })),
+                right: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 34,
+                    pos: CodePlace::new(1, 1)
+                })),
                 pos: CodePlace::new(1, 1),
             }))
         );
@@ -3040,10 +3079,16 @@ mod tests {
                 op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Unary {
                     op: Cow::Borrowed("-"),
-                    expr: arena.alloc(Node::Expr(Expr::Number(12))),
+                    expr: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 12,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 1),
                 })),
-                right: arena.alloc(Node::Expr(Expr::Number(34))),
+                right: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 34,
+                    pos: CodePlace::new(1, 1)
+                })),
                 pos: CodePlace::new(1, 1),
             }))
         );
@@ -3061,10 +3106,16 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: Cow::Borrowed("+"),
-                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                left: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 12,
+                    pos: CodePlace::new(1, 1)
+                })),
                 right: arena.alloc(Node::Expr(Expr::Unary {
                     op: Cow::Borrowed("-"),
-                    expr: arena.alloc(Node::Expr(Expr::Number(34))),
+                    expr: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 34,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 6),
                 })),
                 pos: CodePlace::new(1, 1),
@@ -3084,11 +3135,20 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: Cow::Borrowed("+"),
-                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                left: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 12,
+                    pos: CodePlace::new(1, 1)
+                })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("*"),
-                    left: arena.alloc(Node::Expr(Expr::Number(34))),
-                    right: arena.alloc(Node::Expr(Expr::Number(56))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 34,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 56,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 6),
                 })),
                 pos: CodePlace::new(1, 1),
@@ -3108,11 +3168,20 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: Cow::Borrowed("*"),
-                left: arena.alloc(Node::Expr(Expr::Number(12))),
+                left: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 12,
+                    pos: CodePlace::new(1, 1)
+                })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("+"),
-                    left: arena.alloc(Node::Expr(Expr::Number(34))),
-                    right: arena.alloc(Node::Expr(Expr::Number(56))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 34,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 56,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 7),
                 })),
                 pos: CodePlace::new(1, 1),
@@ -3134,16 +3203,29 @@ mod tests {
                 op: Cow::Borrowed("*"),
                 left: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("+"),
-                    left: arena.alloc(Node::Expr(Expr::Number(12))),
-                    right: arena.alloc(Node::Expr(Expr::Number(34))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 12,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 34,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 2),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("+"),
-                    left: arena.alloc(Node::Expr(Expr::Number(56))),
-                    right: arena.alloc(Node::Expr(Expr::Number(78))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 56,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 78,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 14),
                 })),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3160,11 +3242,20 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Expr(Expr::Binary {
                 op: Cow::Owned("**".to_string()),
-                left: arena.alloc(Node::Expr(Expr::Number(2))),
+                left: arena.alloc(Node::Expr(Expr::Number {
+                    expr: 2,
+                    pos: CodePlace::new(1, 1)
+                })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Owned("**".to_string()),
-                    left: arena.alloc(Node::Expr(Expr::Number(3))),
-                    right: arena.alloc(Node::Expr(Expr::Number(4))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 3,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 4,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 6),
                 })),
                 pos: CodePlace::new(1, 1),
@@ -3186,16 +3277,29 @@ mod tests {
                 op: Cow::Borrowed("+"),
                 left: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("*"),
-                    left: arena.alloc(Node::Expr(Expr::Number(2))),
-                    right: arena.alloc(Node::Expr(Expr::Number(3))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 2,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 3,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 1),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("/"),
-                    left: arena.alloc(Node::Expr(Expr::Number(4))),
-                    right: arena.alloc(Node::Expr(Expr::Number(2))),
+                    left: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 4,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 2,
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 9),
-                }))
+                })),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3328,7 +3432,7 @@ mod tests {
                     expr: 97,
                     pos: CodePlace::new(1, 8)
                 })),
-                pos: CodePlace::new(1),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3347,7 +3451,7 @@ mod tests {
                 name: "x",
                 vartype: Type::Normal {
                     name: "i32",
-                    place: CodePlace::new(1, 10)
+                    pos: CodePlace::new(1, 10)
                 },
                 value: Some(arena.alloc(Node::Expr(Expr::Number {
                     expr: 314,
@@ -3373,7 +3477,7 @@ mod tests {
                 name: "x",
                 vartype: Type::Normal {
                     name: "i32",
-                    place: CodePlace::new(1, 12)
+                    pos: CodePlace::new(1, 12)
                 },
                 value: Some(arena.alloc(Node::Expr(Expr::Number {
                     expr: 314,
@@ -3396,20 +3500,24 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
-                expr: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
-                    Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Binary {
-                        op: Cow::Borrowed("="),
-                        left: arena.alloc(Node::Expr(Expr::Ident {
-                            name: "x",
-                            pos: CodePlace::new(1, 2)
+                stmt: arena.alloc(Node::Expr(Expr::Block {
+                    expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                        stmt: arena.alloc(Node::Expr(Expr::Binary {
+                            op: Cow::Borrowed("="),
+                            left: arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "x",
+                                pos: CodePlace::new(1, 2)
+                            })),
+                            right: arena.alloc(Node::Expr(Expr::Number {
+                                expr: 314,
+                                pos: CodePlace::new(1, 6)
+                            })),
+                            pos: CodePlace::new(1, 2),
                         })),
-                        right: arena.alloc(Node::Expr(Expr::Number {
-                            name: 314,
-                            pos: CodePlace::new(1, 6)
-                        })),
-                        pos: CodePlace::new(1, 2),
-                    })))
-                ))]))),
+                        pos: CodePlace::new(1, 2)
+                    }))],
+                    pos: CodePlace::new(1, 1)
+                })),
                 pos: CodePlace::new(1, 1)
             }))]
         );
@@ -3543,7 +3651,10 @@ mod tests {
                 name: "main",
                 arguments: vec![],
                 returntype: None,
-                body: arena.alloc(Node::Expr(Expr::Block{expr: vec![], CodePlace::new(1, 1)})),
+                body: arena.alloc(Node::Expr(Expr::Block {
+                    expr: vec![],
+                    pos: CodePlace::new(1, 1)
+                })),
                 ispublic: true,
                 pos: CodePlace::new(1, 1),
             }))]
@@ -3630,14 +3741,14 @@ mod tests {
                         "x",
                         Type::Normal {
                             name: "i32",
-                            pos: CodePlace::new(),
+                            pos: CodePlace::new(1, 1),
                         }
                     ),
                     (
                         "y",
                         Type::Normal {
                             name: "i32",
-                            pos: CodePlace::new(),
+                            pos: CodePlace::new(1, 1),
                         }
                     )
                 ],
@@ -3675,7 +3786,10 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 1),
                 })),
-                body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                body: arena.alloc(Node::Expr(Expr::Block {
+                    expr: Vec::new(),
+                    pos: CodePlace::new(1, 1)
+                })),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3728,7 +3842,10 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 1),
                 }))),
-                body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                body: arena.alloc(Node::Expr(Expr::Block {
+                    expr: Vec::new(),
+                    pos: CodePlace::new(1, 1)
+                })),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3896,16 +4013,16 @@ mod tests {
             arena.alloc(Node::Expr(Expr::Call {
                 func: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "foo",
-                    place: CodePlace::new(1, 1)
+                    pos: CodePlace::new(1, 1)
                 })),
                 args: vec![
                     arena.alloc(Node::Expr(Expr::Number {
                         expr: 123,
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     })),
                     arena.alloc(Node::Expr(Expr::Number {
                         expr: 456,
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     }))
                 ],
                 pos: CodePlace::new(1, 1),
@@ -3928,17 +4045,17 @@ mod tests {
                     op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "a",
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     })),
                     right: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "b",
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     })),
                     pos: CodePlace::new(1, 1),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block {
                     expr: vec![],
-                    place: CodePlace::new(1, 1)
+                    pos: CodePlace::new(1, 1)
                 })),
                 elsebranch: None,
                 pos: CodePlace::new(1, 1),
@@ -3961,20 +4078,20 @@ mod tests {
                     op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "a",
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     })),
                     right: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "b",
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     })),
                     pos: CodePlace::new(1, 1),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block {
                     expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
-                        expr: arena.alloc(Node::Expr(Expr::Call {
+                        stmt: arena.alloc(Node::Expr(Expr::Call {
                             func: arena.alloc(Node::Expr(Expr::Ident {
                                 expr: "fnc",
-                                place: CodePlace::new(1, 1)
+                                pos: CodePlace::new(1, 1)
                             })),
                             args: vec![],
                             pos: CodePlace::new(1, 1),
@@ -4004,11 +4121,11 @@ mod tests {
                     op: Cow::Borrowed(">"),
                     left: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "a",
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1)
                     })),
                     right: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "b",
-                        place: CodePlace::new(1, 1)
+                        pos: CodePlace::new(1, 1),
                     })),
                     pos: CodePlace::new(1, 1),
                 })),
@@ -4048,7 +4165,10 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 1),
                 })),
-                then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
+                then: arena.alloc(Node::Expr(Expr::Block {
+                    expr: vec![],
+                    pos: CodePlace::new(1, 1)
+                })),
                 elsebranch: Some(arena.alloc(Node::Expr(Expr::If {
                     condition: arena.alloc(Node::Expr(Expr::Binary {
                         op: Cow::Borrowed("<"),
@@ -4062,8 +4182,14 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 1),
                     })),
-                    then: arena.alloc(Node::Expr(Expr::Block(vec![]))),
-                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block(vec![])))),
+                    then: arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![],
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![],
+                        pos: CodePlace::new(1, 1)
+                    }))),
                     pos: CodePlace::new(1, 1),
                 }))),
                 pos: CodePlace::new(1, 1),
@@ -4083,25 +4209,50 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Const {
                 name: "max",
-                vartype: Type::Normal{name: "i32", pos: CodePlace::new(1, 1)},
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                },
                 value: Some(arena.alloc(Node::Expr(Expr::If {
                     condition: arena.alloc(Node::Expr(Expr::Binary {
                         op: Cow::Borrowed(">"),
-                        left: arena.alloc(Node::Expr(Expr::Ident{expr: "a", pos: CodePlace::new(1, 1)})),
-                        right: arena.alloc(Node::Expr(Expr::Ident{expr: "b", pos: CodePlace::new(1, 1)})),
+                        left: arena.alloc(Node::Expr(Expr::Ident {
+                            expr: "a",
+                            pos: CodePlace::new(1, 1)
+                        })),
+                        right: arena.alloc(Node::Expr(Expr::Ident {
+                            expr: "b",
+                            pos: CodePlace::new(1, 1)
+                        })),
+                        pos: CodePlace::new(1, 1),
                     })),
-                    then: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
-                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return{
-                            expr: arena.alloc(Node::Expr(Expr::Ident{expr: "a", pos: CodePlace::new(1, 1)})),
-                            pos: CodePlace::new(1, 1),
-                        })))
-                    ))]))),
-                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block{expr: vec![arena.alloc(
-                        Node::Stmt(Stmt::ExprStmt{expr: arena.alloc(Node::Expr(Expr::Return(
-                            arena.alloc(Node::Expr(Expr::Ident{expr: "b", pos: CodePlace::new(1, 1)}))
-                            pos: CodePlace::new(1, 1),
-                        ))), pos: CodePlace::new(1, 1)})
-                    )], pos: CodePlace::new(1, 1)}))),
+                    then: arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Return {
+                                expr: arena.alloc(Node::Expr(Expr::Ident {
+                                    expr: "a",
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                pos: CodePlace::new(1, 1),
+                            })),
+                            pos: CodePlace::new(1, 1)
+                        }))],
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Return {
+                                expr: arena.alloc(Node::Expr(Expr::Ident {
+                                    expr: "b",
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                pos: CodePlace::new(1, 1),
+                            })),
+                            pos: CodePlace::new(1, 1)
+                        }))],
+                        pos: CodePlace::new(1, 1)
+                    }))),
+                    pos: CodePlace::new(1, 1),
                 }))),
                 ispublic: false,
                 pos: CodePlace::new(1, 1),
@@ -4122,13 +4273,35 @@ mod tests {
             vec![arena.alloc(Node::Stmt(Stmt::Struct {
                 name: "X",
                 fields: vec![
-                    ("a", Type::Normal("i32"), false),
-                    ("b", Type::Normal("i32"), true),
-                    ("c", Type::Normal("i32"), false)
+                    (
+                        "a",
+                        Type::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 1)
+                        },
+                        false
+                    ),
+                    (
+                        "b",
+                        Type::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 1)
+                        },
+                        true
+                    ),
+                    (
+                        "c",
+                        Type::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 1)
+                        },
+                        false
+                    )
                 ],
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4149,6 +4322,7 @@ mod tests {
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4169,6 +4343,7 @@ mod tests {
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: true,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4188,13 +4363,27 @@ mod tests {
                 fields: Vec::new(),
                 methods: vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
                     name: "shift_x",
-                    arguments: vec![("self", Type::Pointer(Box::new(Type::Normal("self"))))],
+                    arguments: vec![(
+                        "self",
+                        Type::Pointer {
+                            ty: Box::new(Type::Normal {
+                                name: "self",
+                                pos: CodePlace::new(1, 1)
+                            }),
+                            pos: CodePlace::new(1, 1)
+                        }
+                    )],
                     returntype: None,
-                    body: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    body: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
                     ispublic: true,
+                    pos: CodePlace::new(1, 1),
                 }))],
                 overloads: Vec::new(),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4215,21 +4404,37 @@ mod tests {
                 methods: Vec::new(),
                 overloads: vec![arena.alloc(Node::Stmt(Stmt::Overload {
                     op: "+",
-                    selfarg: Type::Normal("self"),
+                    selfarg: Type::Normal {
+                        name: "self",
+                        pos: CodePlace::new(1, 1)
+                    },
                     othername: "other",
-                    othertype: Type::Normal("X"),
-                    returntype: Type::Normal("X"),
-                    block: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
-                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(arena.alloc(
-                            Node::Expr(Expr::Ident {
-                                expr: "X",
+                    othertype: Type::Normal {
+                        name: "X",
+                        pos: CodePlace::new(1, 1)
+                    },
+                    returntype: Type::Normal {
+                        name: "X",
+                        pos: CodePlace::new(1, 1)
+                    },
+                    block: arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Return {
+                                expr: arena.alloc(Node::Expr(Expr::Ident {
+                                    expr: "X",
+                                    pos: CodePlace::new(1, 1)
+                                })),
                                 pos: CodePlace::new(1, 1)
-                            })
-                        )))))
-                    ))]))),
+                            })),
+                            pos: CodePlace::new(1, 1)
+                        }))],
+                        pos: CodePlace::new(1, 1)
+                    })),
                     ispublic: true,
+                    pos: CodePlace::new(1, 1),
                 }))],
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4244,7 +4449,10 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Normal("i32"),
+            Type::Normal {
+                name: "i32",
+                pos: CodePlace::new(1, 1)
+            },
         );
     }
 
@@ -4260,7 +4468,11 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             Type::Generic {
                 genericname: "vec",
-                generictype: vec![Box::new(Type::Normal("i32"))],
+                generictype: vec![Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                })],
+                pos: CodePlace::new(1, 1),
             },
         );
     }
@@ -4275,13 +4487,23 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Tuple(vec![
-                Box::new(Type::Normal("i32")),
-                Box::new(Type::Generic {
-                    genericname: "vec",
-                    generictype: vec![Box::new(Type::Normal("i32"))],
-                }),
-            ]),
+            Type::Tuple {
+                ty: vec![
+                    Box::new(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    Box::new(Type::Generic {
+                        genericname: "vec",
+                        generictype: vec![Box::new(Type::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 1)
+                        })],
+                        pos: CodePlace::new(1, 1),
+                    }),
+                ],
+                pos: CodePlace::new(1, 1)
+            },
         );
     }
 
@@ -4295,7 +4517,7 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Unit,
+            Type::Unit(CodePlace::new(1, 1)),
         );
     }
 
@@ -4310,8 +4532,15 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             Type::Array {
-                size: Some(arena.alloc(Node::Expr(Expr::Number(10)))),
-                arrtype: Box::new(Type::Normal("i32")),
+                size: Some(arena.alloc(Node::Expr(Expr::Number {
+                    expr: 10,
+                    pos: CodePlace::new(1, 1)
+                }))),
+                arrtype: Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                }),
+                pos: CodePlace::new(1, 1),
             },
         );
     }
@@ -4327,7 +4556,11 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             Type::Slice {
-                slicetype: Box::new(Type::Normal("i32")),
+                slicetype: Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                }),
+                pos: CodePlace::new(1, 1),
             },
         );
     }
@@ -4344,7 +4577,11 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             Type::Array {
                 size: None,
-                arrtype: Box::new(Type::Normal("i32")),
+                arrtype: Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                }),
+                pos: CodePlace::new(1, 1),
             },
         );
     }
@@ -4362,13 +4599,29 @@ mod tests {
             Type::Generic {
                 genericname: "type",
                 generictype: vec![
-                    Box::new(Type::Normal("i32")),
-                    Box::new(Type::Normal("i32")),
-                    Box::new(Type::Tuple(vec![
-                        Box::new(Type::Normal("i32")),
-                        Box::new(Type::Normal("i32")),
-                    ])),
+                    Box::new(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    Box::new(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    Box::new(Type::Tuple {
+                        ty: vec![
+                            Box::new(Type::Normal {
+                                name: "i32",
+                                pos: CodePlace::new(1, 1)
+                            }),
+                            Box::new(Type::Normal {
+                                name: "i32",
+                                pos: CodePlace::new(1, 1)
+                            }),
+                        ],
+                        pos: CodePlace::new(1, 1)
+                    }),
                 ],
+                pos: CodePlace::new(1, 1),
             }
         );
     }
@@ -4383,17 +4636,39 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Pointer(Box::new(Type::Pointer(Box::new(Type::Generic {
-                genericname: "type",
-                generictype: vec![
-                    Box::new(Type::Normal("i32")),
-                    Box::new(Type::Normal("i32")),
-                    Box::new(Type::Tuple(vec![
-                        Box::new(Type::Normal("i32")),
-                        Box::new(Type::Normal("i32")),
-                    ])),
-                ],
-            }))))
+            Type::Pointer {
+                ty: Box::new(Type::Pointer {
+                    ty: Box::new(Type::Generic {
+                        genericname: "type",
+                        generictype: vec![
+                            Box::new(Type::Normal {
+                                name: "i32",
+                                pos: CodePlace::new(1, 1)
+                            }),
+                            Box::new(Type::Normal {
+                                name: "i32",
+                                pos: CodePlace::new(1, 1)
+                            }),
+                            Box::new(Type::Tuple {
+                                ty: vec![
+                                    Box::new(Type::Normal {
+                                        name: "i32",
+                                        pos: CodePlace::new(1, 1)
+                                    }),
+                                    Box::new(Type::Normal {
+                                        name: "i32",
+                                        pos: CodePlace::new(1, 1)
+                                    }),
+                                ],
+                                pos: CodePlace::new(1, 1)
+                            }),
+                        ],
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1)
+                }),
+                pos: CodePlace::new(1, 1)
+            }
         );
     }
 
@@ -4407,10 +4682,17 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Pointer(Box::new(Type::Module {
-                modtype: Box::new(Type::Normal("util")),
-                modfield: "Point",
-            }))
+            Type::Pointer {
+                ty: Box::new(Type::Module {
+                    modtype: Box::new(Type::Normal {
+                        name: "util",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    modfield: "Point",
+                    pos: CodePlace::new(1, 1),
+                }),
+                pos: CodePlace::new(1, 1)
+            }
         );
     }
 
@@ -4424,13 +4706,21 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Pointer(Box::new(Type::Module {
-                modtype: Box::new(Type::Module {
-                    modtype: Box::new(Type::Normal("util")),
-                    modfield: "structs",
+            Type::Pointer {
+                ty: Box::new(Type::Module {
+                    modtype: Box::new(Type::Module {
+                        modtype: Box::new(Type::Normal {
+                            name: "util",
+                            pos: CodePlace::new(1, 1)
+                        }),
+                        modfield: "structs",
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    modfield: "Point",
+                    pos: CodePlace::new(1, 1),
                 }),
-                modfield: "Point",
-            }))
+                pos: CodePlace::new(1, 1)
+            }
         );
     }
 
@@ -4444,7 +4734,13 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            Type::Optional(Box::new(Type::Normal("i32")))
+            Type::Optional {
+                ty: Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                }),
+                pos: CodePlace::new(1, 1)
+            }
         );
     }
 
@@ -4458,11 +4754,16 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Return(arena.alloc(Node::Expr(Expr::Number(314))))
-                )))))
-            ]
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Return {
+                    expr: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 314,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1)
+                })),
+                pos: CodePlace::new(1, 1)
+            }))]
         );
     }
 
@@ -4479,7 +4780,11 @@ mod tests {
             (
                 &*arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
-                    ty: Either::Left(Type::Normal("i32")),
+                    ty: Either::Left(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    pos: CodePlace::new(1, 1)
                 })),
                 2
             )
@@ -4499,7 +4804,11 @@ mod tests {
             (
                 &*arena.alloc(Node::Expr(Expr::New {
                     islocal: true,
-                    ty: Either::Left(Type::Normal("i32")),
+                    ty: Either::Left(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    pos: CodePlace::new(1, 1),
                 })),
                 3
             )
@@ -4520,16 +4829,29 @@ mod tests {
                 name: "x",
                 vartype: Type::Array {
                     size: None,
-                    arrtype: Box::new(Type::Normal("i32")),
+                    arrtype: Box::new(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    pos: CodePlace::new(1, 1),
                 },
                 value: Some(arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
                     ty: Either::Left(Type::Array {
-                        size: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
-                        arrtype: Box::new(Type::Normal("i32")),
+                        size: Some(arena.alloc(Node::Expr(Expr::Number {
+                            expr: 3,
+                            pos: CodePlace::new(1, 1)
+                        }))),
+                        arrtype: Box::new(Type::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 1)
+                        }),
+                        pos: CodePlace::new(1, 1),
                     }),
+                    pos: CodePlace::new(1, 1),
                 }))),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))],
         );
     }
@@ -4546,7 +4868,10 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Mut {
                 name: "x",
-                vartype: Type::Normal("Container"),
+                vartype: Type::Normal {
+                    name: "Container",
+                    pos: CodePlace::new(1, 1)
+                },
                 value: Some(arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
                     ty: Either::Right(arena.alloc(Node::Expr(Expr::StructObj {
@@ -4561,9 +4886,12 @@ mod tests {
                                 pos: CodePlace::new(1, 1)
                             }))
                         )],
+                        pos: CodePlace::new(1, 1)
                     }))),
+                    pos: CodePlace::new(1, 1)
                 }))),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))],
         );
     }
@@ -4580,7 +4908,10 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Mut {
                 name: "x",
-                vartype: Type::Normal("Container"),
+                vartype: Type::Normal {
+                    name: "Container",
+                    pos: CodePlace::new(1, 1)
+                },
                 value: Some(arena.alloc(Node::Expr(Expr::New {
                     islocal: false,
                     ty: Either::Right(arena.alloc(Node::Expr(Expr::StructObj {
@@ -4591,6 +4922,7 @@ mod tests {
                             })),
                             field: "Container",
                             dereferencing: false,
+                            pos: CodePlace::new(1, 1)
                         })),
                         fields: vec![(
                             "a",
@@ -4599,9 +4931,12 @@ mod tests {
                                 pos: CodePlace::new(1, 1)
                             }))
                         )],
+                        pos: CodePlace::new(1, 1),
                     }))),
+                    pos: CodePlace::new(1, 1),
                 }))),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))],
         );
     }
@@ -4635,11 +4970,17 @@ mod tests {
                             islocal: false,
                             ty: Either::Left(Type::Generic {
                                 genericname: "vec",
-                                generictype: vec![Box::new(Type::Normal("string"))]
-                            })
+                                generictype: vec![Box::new(Type::Normal {
+                                    name: "string",
+                                    pos: CodePlace::new(1, 1)
+                                })],
+                                pos: CodePlace::new(1, 1),
+                            }),
+                            pos: CodePlace::new(1, 1),
                         }))
                     )
                 ],
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -4660,6 +5001,7 @@ mod tests {
                     pos: CodePlace::new(1, 1)
                 })),
                 fields: vec![],
+                pos: CodePlace::new(1, 1)
             }))
         );
     }
@@ -4682,8 +5024,10 @@ mod tests {
                     })),
                     field: "Container",
                     dereferencing: false,
+                    pos: CodePlace::new(1, 1),
                 })),
                 fields: vec![],
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -4705,6 +5049,7 @@ mod tests {
                 })),
                 field: "fielda",
                 dereferencing: false,
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -4720,7 +5065,10 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Const {
                 name: "x",
-                vartype: Type::Normal("i32"),
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                },
                 value: Some(arena.alloc(Node::Expr(Expr::Member {
                     obj: arena.alloc(Node::Expr(Expr::Member {
                         obj: arena.alloc(Node::Expr(Expr::Ident {
@@ -4729,11 +5077,14 @@ mod tests {
                         })),
                         field: "fielda",
                         dereferencing: false,
+                        pos: CodePlace::new(1, 1)
                     })),
                     field: "fieldb",
                     dereferencing: false,
+                    pos: CodePlace::new(1, 1),
                 }))),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4755,6 +5106,7 @@ mod tests {
                 })),
                 field: "fielda",
                 dereferencing: true,
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -4769,12 +5121,13 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::IncrementPostfix(arena.alloc(Node::Expr(
-                Expr::Ident {
+            arena.alloc(Node::Expr(Expr::IncrementPostfix {
+                expr: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "i",
                     pos: CodePlace::new(1, 1)
-                }
-            )))))
+                })),
+                pos: CodePlace::new(1, 1)
+            }))
         );
     }
 
@@ -4788,12 +5141,13 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::IncrementPrefix(arena.alloc(Node::Expr(
-                Expr::Ident {
+            arena.alloc(Node::Expr(Expr::IncrementPrefix {
+                expr: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "i",
                     pos: CodePlace::new(1, 1)
-                }
-            )))))
+                })),
+                pos: CodePlace::new(1, 1)
+            }))
         );
     }
 
@@ -4807,12 +5161,13 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::DecrementPostfix(arena.alloc(Node::Expr(
-                Expr::Ident {
+            arena.alloc(Node::Expr(Expr::DecrementPostfix {
+                expr: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "i",
                     pos: CodePlace::new(1, 1)
-                }
-            )))))
+                })),
+                pos: CodePlace::new(1, 1)
+            }))
         );
     }
 
@@ -4826,12 +5181,13 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::DecrementPrefix(arena.alloc(Node::Expr(
-                Expr::Ident {
+            arena.alloc(Node::Expr(Expr::DecrementPrefix {
+                expr: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "i",
                     pos: CodePlace::new(1, 1)
-                }
-            )))))
+                })),
+                pos: CodePlace::new(1, 1)
+            }))
         );
     }
 
@@ -4847,14 +5203,19 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Const {
                 name: "x",
-                vartype: Type::Normal("i32"),
-                value: Some(arena.alloc(Node::Expr(Expr::IncrementPostfix(arena.alloc(
-                    Node::Expr(Expr::Ident {
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                },
+                value: Some(arena.alloc(Node::Expr(Expr::IncrementPostfix {
+                    expr: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "i",
                         pos: CodePlace::new(1, 1)
-                    })
-                ))))),
+                    })),
+                    pos: CodePlace::new(1, 1)
+                }))),
                 ispublic: false,
+                pos: CodePlace::new(1, 1)
             }))]
         );
     }
@@ -4869,11 +5230,23 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Array(vec![
-                arena.alloc(Node::Expr(Expr::Number(1))),
-                arena.alloc(Node::Expr(Expr::Number(2))),
-                arena.alloc(Node::Expr(Expr::Number(3)))
-            ])))
+            arena.alloc(Node::Expr(Expr::Array {
+                expr: vec![
+                    arena.alloc(Node::Expr(Expr::Number {
+                        expr: 1,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    arena.alloc(Node::Expr(Expr::Number {
+                        expr: 2,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    arena.alloc(Node::Expr(Expr::Number {
+                        expr: 3,
+                        pos: CodePlace::new(1, 1)
+                    }))
+                ],
+                pos: CodePlace::new(1, 1)
+            }))
         );
     }
 
@@ -4889,14 +5262,22 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Const {
                 name: "x",
-                vartype: Type::Pointer(Box::new(Type::Normal("Container"))),
-                value: Some(arena.alloc(Node::Expr(Expr::Move(arena.alloc(Node::Expr(
-                    Expr::Ident {
+                vartype: Type::Pointer {
+                    ty: Box::new(Type::Normal {
+                        name: "Container",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    pos: CodePlace::new(1, 1)
+                },
+                value: Some(arena.alloc(Node::Expr(Expr::Move {
+                    expr: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "contobj",
                         pos: CodePlace::new(1, 1)
-                    }
-                )))))),
+                    })),
+                    pos: CodePlace::new(1, 1)
+                }))),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -4911,16 +5292,21 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::Defer(arena.alloc(Node::Expr(
-                Expr::Binary {
+            vec![arena.alloc(Node::Stmt(Stmt::Defer {
+                stmt: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("="),
                     left: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "x",
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    right: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 1,
                         pos: CodePlace::new(1, 1)
                     })),
-                    right: arena.alloc(Node::Expr(Expr::Number(1))),
-                }
-            )))))]
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1),
+            }))]
         );
     }
 
@@ -4934,30 +5320,44 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::Defer(arena.alloc(Node::Expr(
-                Expr::Block(vec![
-                    arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                        Expr::Binary {
-                            op: Cow::Borrowed("="),
-                            left: arena.alloc(Node::Expr(Expr::Ident {
-                                expr: "x",
-                                pos: CodePlace::new(1, 1)
+            vec![arena.alloc(Node::Stmt(Stmt::Defer {
+                stmt: arena.alloc(Node::Expr(Expr::Block {
+                    expr: vec![
+                        arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Binary {
+                                op: Cow::Borrowed("="),
+                                left: arena.alloc(Node::Expr(Expr::Ident {
+                                    expr: "x",
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                right: arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 1,
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                pos: CodePlace::new(1, 1),
                             })),
-                            right: arena.alloc(Node::Expr(Expr::Number(1))),
-                        }
-                    ))))),
-                    arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                        Expr::Binary {
-                            op: Cow::Borrowed("="),
-                            left: arena.alloc(Node::Expr(Expr::Ident {
-                                expr: "y",
-                                pos: CodePlace::new(1, 1)
+                            pos: CodePlace::new(1, 1)
+                        })),
+                        arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Binary {
+                                op: Cow::Borrowed("="),
+                                left: arena.alloc(Node::Expr(Expr::Ident {
+                                    expr: "y",
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                right: arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 2,
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                pos: CodePlace::new(1, 1),
                             })),
-                            right: arena.alloc(Node::Expr(Expr::Number(2))),
-                        }
-                    )))))
-                ])
-            )))))]
+                            pos: CodePlace::new(1, 1)
+                        }))
+                    ],
+                    pos: CodePlace::new(1, 1)
+                })),
+                pos: CodePlace::new(1, 1)
+            }))]
         );
     }
 
@@ -4971,14 +5371,16 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Free(arena.alloc(Node::Expr(Expr::Ident {
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Free {
+                    expr: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "x",
                         pos: CodePlace::new(1, 1)
-                    })))
-                )))))
-            ],
+                    })),
+                    pos: CodePlace::new(1, 1)
+                })),
+                pos: CodePlace::new(1, 1)
+            }))],
         );
     }
 
@@ -4994,7 +5396,10 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Const {
                 name: "x",
-                vartype: Type::Normal("i32"),
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                },
                 value: Some(arena.alloc(Node::Expr(Expr::Index {
                     obj: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "a",
@@ -5002,11 +5407,20 @@ mod tests {
                     })),
                     index: arena.alloc(Node::Expr(Expr::Binary {
                         op: Cow::Borrowed("+"),
-                        left: arena.alloc(Node::Expr(Expr::Number(1))),
-                        right: arena.alloc(Node::Expr(Expr::Number(2))),
-                    }))
+                        left: arena.alloc(Node::Expr(Expr::Number {
+                            expr: 1,
+                            pos: CodePlace::new(1, 1)
+                        })),
+                        right: arena.alloc(Node::Expr(Expr::Number {
+                            expr: 2,
+                            pos: CodePlace::new(1, 1)
+                        })),
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    pos: CodePlace::new(1, 1),
                 }))),
-                ispublic: false
+                ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))],
         );
     }
@@ -5021,12 +5435,13 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Dereference(arena.alloc(Node::Expr(
-                Expr::Ident {
+            arena.alloc(Node::Expr(Expr::Dereference {
+                expr: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "pointer",
                     pos: CodePlace::new(1, 1)
-                }
-            ))))),
+                })),
+                pos: CodePlace::new(1, 1)
+            })),
         );
     }
 
@@ -5040,12 +5455,16 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Dereference(arena.alloc(Node::Expr(
-                Expr::Dereference(arena.alloc(Node::Expr(Expr::Ident {
-                    expr: "doublepointer",
+            arena.alloc(Node::Expr(Expr::Dereference {
+                expr: arena.alloc(Node::Expr(Expr::Dereference {
+                    expr: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "doublepointer",
+                        pos: CodePlace::new(1, 1)
+                    })),
                     pos: CodePlace::new(1, 1)
-                })))
-            ))))),
+                })),
+                pos: CodePlace::new(1, 1)
+            })),
         );
     }
 
@@ -5065,21 +5484,27 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Attempt {
-                        value: arena.alloc(Node::Expr(Expr::Ident {
-                            expr: "maybeval",
-                            pos: CodePlace::new(1, 1)
-                        })),
-                        valuename: Some("val"),
-                        valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-                        isnull: true,
-                        failname: None,
-                        nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-                    }
-                )))))
-            ],
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Attempt {
+                    value: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "maybeval",
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    valuename: Some("val"),
+                    valueexpr: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    isnull: true,
+                    failname: None,
+                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))],
         );
     }
 
@@ -5099,21 +5524,27 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Attempt {
-                        value: arena.alloc(Node::Expr(Expr::Ident {
-                            expr: "maybeval",
-                            pos: CodePlace::new(1, 1)
-                        })),
-                        valuename: Some("val"),
-                        valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-                        isnull: false,
-                        failname: Some("e"),
-                        nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
-                    }
-                )))))
-            ],
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Attempt {
+                    value: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "maybeval",
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    valuename: Some("val"),
+                    valueexpr: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    isnull: false,
+                    failname: Some("e"),
+                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))],
         );
     }
 
@@ -5135,19 +5566,30 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Const {
                 name: "x",
-                vartype: Type::Normal("i32"),
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                },
                 value: Some(arena.alloc(Node::Expr(Expr::Attempt {
                     value: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "maybeval",
                         pos: CodePlace::new(1, 1)
                     })),
                     valuename: Some("val"),
-                    valueexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    valueexpr: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
                     isnull: true,
                     failname: None,
-                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block(Vec::new()))),
+                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1),
                 }))),
-                ispublic: false
+                ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))],
         );
     }
@@ -5162,11 +5604,16 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Yield(arena.alloc(Node::Expr(Expr::Number(314))))
-                )))))
-            ],
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Yield {
+                    expr: arena.alloc(Node::Expr(Expr::Number {
+                        expr: 314,
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1)
+                })),
+                pos: CodePlace::new(1, 1)
+            }))],
         );
     }
 
@@ -5190,6 +5637,7 @@ mod tests {
                     expr: "explosionEffectGoesHere",
                     pos: CodePlace::new(1, 1)
                 })),
+                pos: CodePlace::new(1, 1),
             })),
         );
     }
@@ -5210,12 +5658,14 @@ mod tests {
                     expr: "maybe_val",
                     pos: CodePlace::new(1, 1)
                 })),
-                right: arena.alloc(Node::Expr(Expr::Default(arena.alloc(Node::Expr(
-                    Expr::Ident {
+                right: arena.alloc(Node::Expr(Expr::Default {
+                    expr: arena.alloc(Node::Expr(Expr::Ident {
                         expr: "explosionEffectGoesHere",
                         pos: CodePlace::new(1, 1)
-                    }
-                ))))),
+                    })),
+                    pos: CodePlace::new(1, 1)
+                })),
+                pos: CodePlace::new(1, 1),
             })),
         );
     }
@@ -5230,13 +5680,16 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Panic(
-                        arena.alloc(Node::Expr(Expr::StrLiteral(Cow::Borrowed(b"good panics"))))
-                    )
-                )))))
-            ],
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Panic {
+                    expr: arena.alloc(Node::Expr(Expr::StrLiteral {
+                        expr: Cow::Borrowed(b"good panics"),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))],
         );
     }
 
@@ -5256,9 +5709,14 @@ mod tests {
                     expr: "maybe_val",
                     pos: CodePlace::new(1, 1)
                 })),
-                right: arena.alloc(Node::Expr(Expr::Panic(
-                    arena.alloc(Node::Expr(Expr::StrLiteral(Cow::Borrowed(b"good panics"))))
-                ))),
+                right: arena.alloc(Node::Expr(Expr::Panic {
+                    expr: arena.alloc(Node::Expr(Expr::StrLiteral {
+                        expr: Cow::Borrowed(b"good panics"),
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1),
             })),
         );
     }
@@ -5273,39 +5731,51 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Match {
-                        value: arena.alloc(Node::Expr(Expr::Ident {
-                            expr: "x",
-                            pos: CodePlace::new(1, 1)
-                        })),
-                        matches: vec![
-                            (
-                                MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(1)))),
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val",
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Match {
+                    value: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "x",
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    matches: vec![
+                        (
+                            MatchType::SingleMatch {
+                                matched: arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 1,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::SingleMatch(arena.alloc(Node::Expr(Expr::Number(2)))),
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val2",
+                                })),
+                                pos: CodePlace::new(1, 1)
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                        (
+                            MatchType::SingleMatch {
+                                matched: arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 2,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::AnyMatch,
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val3",
-                                    pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                        ],
-                    }
-                )))))
-            ]
+                                })),
+                                pos: CodePlace::new(1, 1)
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val2",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                        (
+                            MatchType::AnyMatch(CodePlace::new(1, 1)),
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val3",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                    ],
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))]
         );
     }
 
@@ -5319,47 +5789,61 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Match {
-                        value: arena.alloc(Node::Expr(Expr::Ident {
-                            expr: "x",
-                            pos: CodePlace::new(1, 1)
-                        })),
-                        matches: vec![
-                            (
-                                MatchType::RangeMatch {
-                                    begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
-                                    end: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
-                                    inclusive: false,
-                                },
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val",
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Match {
+                    value: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "x",
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    matches: vec![
+                        (
+                            MatchType::RangeMatch {
+                                begin: Some(arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 1,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::RangeMatch {
-                                    begin: Some(arena.alloc(Node::Expr(Expr::Number(3)))),
-                                    end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
-                                    inclusive: true,
-                                },
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val2",
+                                }))),
+                                end: Some(arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 3,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::AnyMatch,
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val3",
+                                }))),
+                                inclusive: false,
+                                pos: CodePlace::new(1, 1),
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                        (
+                            MatchType::RangeMatch {
+                                begin: Some(arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 3,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                        ],
-                    }
-                )))))
-            ]
+                                }))),
+                                end: Some(arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 4,
+                                    pos: CodePlace::new(1, 1)
+                                }))),
+                                inclusive: true,
+                                pos: CodePlace::new(1, 1)
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val2",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                        (
+                            MatchType::AnyMatch(CodePlace::new(1, 1)),
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val3",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                    ],
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))]
         );
     }
 
@@ -5373,47 +5857,55 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Match {
-                        value: arena.alloc(Node::Expr(Expr::Ident {
-                            expr: "x",
-                            pos: CodePlace::new(1, 1)
-                        })),
-                        matches: vec![
-                            (
-                                MatchType::RangeMatch {
-                                    begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
-                                    end: None,
-                                    inclusive: false,
-                                },
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val",
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Match {
+                    value: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "x",
+                        pos: CodePlace::new(1, 1)
+                    })),
+                    matches: vec![
+                        (
+                            MatchType::RangeMatch {
+                                begin: Some(arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 1,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::RangeMatch {
-                                    begin: None,
-                                    end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
-                                    inclusive: false,
-                                },
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val2",
+                                }))),
+                                end: None,
+                                inclusive: false,
+                                pos: CodePlace::new(1, 1),
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                        (
+                            MatchType::RangeMatch {
+                                begin: None,
+                                end: Some(arena.alloc(Node::Expr(Expr::Number {
+                                    expr: 4,
                                     pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::AnyMatch,
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val3",
-                                    pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                        ],
-                    }
-                )))))
-            ]
+                                }))),
+                                inclusive: false,
+                                pos: CodePlace::new(1, 1),
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val2",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                        (
+                            MatchType::AnyMatch(CodePlace::new(1, 1)),
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val3",
+                                pos: CodePlace::new(1, 1)
+                            }))
+                        ),
+                    ],
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))]
         );
     }
 
@@ -5427,55 +5919,80 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![
-                arena.alloc(Node::Stmt(Stmt::ExprStmt(arena.alloc(Node::Expr(
-                    Expr::Match {
-                        value: arena.alloc(Node::Expr(Expr::Ident {
-                            expr: "x",
-                            pos: CodePlace::new(1, 1)
-                        })),
-                        matches: vec![
-                            (
-                                MatchType::MultipleMatch(vec![
-                                    Box::new(MatchType::SingleMatch(
-                                        arena.alloc(Node::Expr(Expr::Number(1)))
-                                    )),
-                                    Box::new(MatchType::SingleMatch(
-                                        arena.alloc(Node::Expr(Expr::Number(2)))
-                                    ))
-                                ]),
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val",
-                                    pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::MultipleMatch(vec![
-                                    Box::new(MatchType::SingleMatch(
-                                        arena.alloc(Node::Expr(Expr::Number(3)))
-                                    )),
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Match {
+                    value: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "x",
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    matches: vec![
+                        (
+                            MatchType::MultipleMatch {
+                                matched: vec![
+                                    Box::new(MatchType::SingleMatch {
+                                        matched: arena.alloc(Node::Expr(Expr::Number {
+                                            expr: 1,
+                                            pos: CodePlace::new(1, 1)
+                                        })),
+                                        pos: CodePlace::new(1, 1)
+                                    }),
+                                    Box::new(MatchType::SingleMatch {
+                                        matched: arena.alloc(Node::Expr(Expr::Number {
+                                            expr: 2,
+                                            pos: CodePlace::new(1, 1)
+                                        })),
+                                        pos: CodePlace::new(1, 1)
+                                    }),
+                                ],
+                                pos: CodePlace::new(1, 1),
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val",
+                                pos: CodePlace::new(1, 1),
+                            }))
+                        ),
+                        (
+                            MatchType::MultipleMatch {
+                                matched: vec![
+                                    Box::new(MatchType::SingleMatch {
+                                        matched: arena.alloc(Node::Expr(Expr::Number {
+                                            expr: 3,
+                                            pos: CodePlace::new(1, 1)
+                                        })),
+                                        pos: CodePlace::new(1, 1)
+                                    }),
                                     Box::new(MatchType::RangeMatch {
-                                        begin: Some(arena.alloc(Node::Expr(Expr::Number(1)))),
-                                        end: Some(arena.alloc(Node::Expr(Expr::Number(4)))),
+                                        begin: Some(arena.alloc(Node::Expr(Expr::Number {
+                                            expr: 2,
+                                            pos: CodePlace::new(1, 1)
+                                        }))),
+                                        end: Some(arena.alloc(Node::Expr(Expr::Number {
+                                            expr: 4,
+                                            pos: CodePlace::new(1, 1)
+                                        }))),
                                         inclusive: false,
-                                    })
-                                ]),
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val2",
-                                    pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                            (
-                                MatchType::AnyMatch,
-                                arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "val3",
-                                    pos: CodePlace::new(1, 1)
-                                }))
-                            ),
-                        ],
-                    }
-                )))))
-            ]
+                                        pos: CodePlace::new(1, 1)
+                                    }),
+                                ],
+                                pos: CodePlace::new(1, 1),
+                            },
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val2",
+                                pos: CodePlace::new(1, 1),
+                            }))
+                        ),
+                        (
+                            MatchType::AnyMatch(CodePlace::new(1, 1)),
+                            arena.alloc(Node::Expr(Expr::Ident {
+                                expr: "val3",
+                                pos: CodePlace::new(1, 1),
+                            }))
+                        )
+                    ],
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))]
         );
     }
 
@@ -5491,15 +6008,31 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Enum {
                 enumname: "State",
-                enumtype: Type::Normal("i32"),
+                enumtype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 1)
+                },
                 fields: vec![
-                    ("OFF", Some(arena.alloc(Node::Expr(Expr::Number(0))))),
+                    (
+                        "OFF",
+                        Some(arena.alloc(Node::Expr(Expr::Number {
+                            expr: 0,
+                            pos: CodePlace::new(1, 1)
+                        })))
+                    ),
                     ("ON", None),
-                    ("ERROR", Some(arena.alloc(Node::Expr(Expr::Number(2))))),
+                    (
+                        "ERROR",
+                        Some(arena.alloc(Node::Expr(Expr::Number {
+                            expr: 2,
+                            pos: CodePlace::new(1, 1)
+                        })))
+                    ),
                 ],
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: false,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -5516,11 +6049,15 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Enum {
                 enumname: "State",
-                enumtype: Type::Normal("u64"),
+                enumtype: Type::Normal {
+                    name: "u64",
+                    pos: CodePlace::new(1, 1)
+                },
                 fields: Vec::new(),
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: true,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -5538,21 +6075,43 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Enum {
                 enumname: "State",
-                enumtype: Type::Normal("u64"),
+                enumtype: Type::Normal {
+                    name: "u64",
+                    pos: CodePlace::new(1, 1)
+                },
                 fields: Vec::new(),
                 methods: vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
                     name: "is_working",
-                    arguments: vec![("self", Type::Normal("self"))],
-                    returntype: Some(Type::Normal("bool")),
-                    body: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
-                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(
-                            arena.alloc(Node::Expr(Expr::Boolean(true)))
-                        ))))
-                    ))]))),
+                    arguments: vec![(
+                        "self",
+                        Type::Normal {
+                            name: "self",
+                            pos: CodePlace::new(1, 1)
+                        }
+                    )],
+                    returntype: Some(Type::Normal {
+                        name: "bool",
+                        pos: CodePlace::new(1, 1)
+                    }),
+                    body: arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Return {
+                                expr: arena.alloc(Node::Expr(Expr::Boolean {
+                                    expr: true,
+                                    pos: CodePlace::new(1, 1)
+                                })),
+                                pos: CodePlace::new(1, 1),
+                            })),
+                            pos: CodePlace::new(1, 1)
+                        }))],
+                        pos: CodePlace::new(1, 1)
+                    })),
                     ispublic: true,
+                    pos: CodePlace::new(1, 1),
                 }))],
                 overloads: Vec::new(),
                 ispublic: true,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -5572,26 +6131,45 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             vec![arena.alloc(Node::Stmt(Stmt::Enum {
                 enumname: "State",
-                enumtype: Type::Normal("u64"),
+                enumtype: Type::Normal {
+                    name: "u64",
+                    pos: CodePlace::new(1, 1)
+                },
                 fields: Vec::new(),
                 methods: Vec::new(),
                 overloads: vec![arena.alloc(Node::Stmt(Stmt::Overload {
                     op: "+",
-                    selfarg: Type::Normal("self"),
+                    selfarg: Type::Normal {
+                        name: "self",
+                        pos: CodePlace::new(1, 1)
+                    },
                     othername: "other",
-                    othertype: Type::Normal("State"),
-                    returntype: Type::Normal("State"),
-                    block: arena.alloc(Node::Expr(Expr::Block(vec![arena.alloc(Node::Stmt(
-                        Stmt::ExprStmt(arena.alloc(Node::Expr(Expr::Return(arena.alloc(
-                            Node::Expr(Expr::Ident {
-                                expr: "self",
+                    othertype: Type::Normal {
+                        name: "State",
+                        pos: CodePlace::new(1, 1)
+                    },
+                    returntype: Type::Normal {
+                        name: "State",
+                        pos: CodePlace::new(1, 1)
+                    },
+                    block: arena.alloc(Node::Expr(Expr::Block {
+                        expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                            stmt: arena.alloc(Node::Expr(Expr::Return {
+                                expr: arena.alloc(Node::Expr(Expr::Ident {
+                                    expr: "self",
+                                    pos: CodePlace::new(1, 1)
+                                })),
                                 pos: CodePlace::new(1, 1)
-                            })
-                        )))))
-                    ))]))),
+                            })),
+                            pos: CodePlace::new(1, 1)
+                        }))],
+                        pos: CodePlace::new(1, 1)
+                    })),
                     ispublic: true,
+                    pos: CodePlace::new(1, 1),
                 })),],
                 ispublic: true,
+                pos: CodePlace::new(1, 1),
             }))]
         );
     }
@@ -5606,9 +6184,10 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(
-                arena.alloc(Node::Expr(Expr::Continue))
-            )))]
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Continue(CodePlace::new(1, 1)))),
+                pos: CodePlace::new(1, 1),
+            }))]
         );
     }
 
@@ -5622,9 +6201,10 @@ mod tests {
 
         assert_eq!(
             output.expect("Function failed for no reason.").0,
-            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt(
-                arena.alloc(Node::Expr(Expr::Break))
-            )))]
+            vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::Break(CodePlace::new(1, 1)))),
+                pos: CodePlace::new(1, 1),
+            }))]
         );
     }
 
@@ -5648,6 +6228,7 @@ mod tests {
                     expr: true,
                     pos: CodePlace::new(1, 1)
                 })),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
