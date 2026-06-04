@@ -44,13 +44,13 @@ macro_rules! gettokrange {
     }};
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Node<'a, 'src> {
     Expr(Expr<'a, 'src>),
     Stmt(Stmt<'a, 'src>),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Stmt<'a, 'src> {
     ExprStmt {
         stmt: &'a Node<'a, 'src>,
@@ -130,7 +130,7 @@ pub enum Stmt<'a, 'src> {
     },
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Expr<'a, 'src> {
     Number {
         expr: u64,
@@ -273,7 +273,7 @@ pub enum Expr<'a, 'src> {
     Break(CodePlace),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Type<'a, 'src> {
     Normal {
         name: &'src str,
@@ -327,7 +327,7 @@ pub enum ParserError {
     UnexpectedMatchType,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum MatchType<'a, 'src> {
     SingleMatch {
         matched: &'a Node<'a, 'src>,

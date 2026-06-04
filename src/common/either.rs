@@ -1,10 +1,10 @@
 use std::fmt::Debug;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Either<T, U>
 where
-    T: Debug + PartialEq,
-    U: Debug + PartialEq,
+    T: Debug + PartialEq + Clone,
+    U: Debug + PartialEq + Clone,
 {
     Left(T),
     Right(U),
