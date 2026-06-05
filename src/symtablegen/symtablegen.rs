@@ -421,26 +421,50 @@ mod tests {
             scopes,
             vec![
                 Scope {
-                    parent: None,
-                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(1, 15)
-                    }))),
-                    isglobal: true,
-                },
-                Scope {
                     parent: Some(asts[0]),
                     owner: Some(arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(1, 27)
+                        expr: match asts[0] {
+                            Node::Stmt(Stmt::While { body, .. }) => match body {
+                                Node::Expr(Expr::Block { expr, .. }) => expr.clone(),
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        },
+                        pos: CodePlace::new(1, 16)
                     }))),
                     isglobal: false,
                 },
                 Scope {
-                    parent: Some(asts[0]),
+                    parent: Some(match asts[0] {
+                        Node::Stmt(Stmt::While { body, .. }) => match body {
+                            Node::Expr(Expr::Block { expr, .. }) => match expr[0] {
+                                Node::Stmt(Stmt::ExprStmt { stmt, .. }) => stmt,
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }),
                     owner: Some(arena.alloc(Node::Expr(Expr::Block {
                         expr: Vec::new(),
-                        pos: CodePlace::new(1, 35)
+                        pos: CodePlace::new(1, 28)
+                    }))),
+                    isglobal: false,
+                },
+                Scope {
+                    parent: Some(match asts[0] {
+                        Node::Stmt(Stmt::While { body, .. }) => match body {
+                            Node::Expr(Expr::Block { expr, .. }) => match expr[0] {
+                                Node::Stmt(Stmt::ExprStmt { stmt, .. }) => stmt,
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }),
+                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 36)
                     }))),
                     isglobal: false,
                 },
