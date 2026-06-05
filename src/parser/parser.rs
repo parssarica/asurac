@@ -1647,14 +1647,14 @@ fn parse_stmt<'a, 'src>(
                     );
                     continue 'stmtloop;
                 } else {
-                    let tokprog = expr.as_ref().unwrap().1;
+                    let mut tokprog = expr.as_ref().unwrap().1;
                     let e = arena.alloc(Node::Stmt(Stmt::ExprStmt {
                         stmt: expr.as_ref().unwrap().0,
                         pos: tokens[0].place,
                     }));
                     if expr_require_semicolon(expr.as_ref().unwrap().0) {
                         match *gettok!(tokens, tokprog + i) {
-                            TokenType::Semicolon => (),
+                            TokenType::Semicolon => tokprog += 1,
                             _ => {
                                 errs.push((
                                     ParserError::ExpectedSemicolon,
@@ -1663,7 +1663,7 @@ fn parse_stmt<'a, 'src>(
                             }
                         }
                     }
-                    (&*e, tokprog + 1)
+                    (&*e, tokprog)
                 }
             }
         };
@@ -1983,7 +1983,7 @@ fn parse_if_expr<'a, 'src>(
                 elsebranch: elsebranch,
                 pos: tokens[0].place,
             })),
-            tokprog + tokprog_body + tokprog_else - 1,
+            tokprog + tokprog_body + tokprog_else,
         ))
     }
 }
@@ -2578,7 +2578,7 @@ fn parse_expr<'a, 'src>(
                 errs.extend(l.as_ref().unwrap_err());
                 skip_next(tokens, &safetoks)
             } else {
-                l.as_ref().unwrap().1
+                l.as_ref().unwrap().1 - 1
             };
 
             if l.is_ok() {
