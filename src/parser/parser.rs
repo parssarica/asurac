@@ -346,6 +346,184 @@ pub enum MatchType<'a, 'src> {
     AnyMatch(CodePlace),
 }
 
+impl<'a, 'src> Node<'a, 'src> {
+    fn travel<F>(&self, fnc: &mut F)
+    where
+        F: for<'b> FnMut(&'b Node<'b, 'src>),
+    {
+        fnc(self);
+        match self {
+            Node::Stmt(Stmt::Const { value, .. }) if value.is_some() => {
+                value.unwrap().travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::Mut { value, .. }) if value.is_some() => {
+                value.unwrap().travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::While { cond, body, .. }) => {
+                cond.travel(&mut *fnc);
+                body.travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::For {
+                init,
+                cond,
+                update,
+                body,
+                ..
+            }) => {
+                if let Some(n) = init {
+                    n.travel(&mut *fnc);
+                }
+
+                if let Some(n) = cond {
+                    n.travel(&mut *fnc);
+                }
+
+                if let Some(n) = update {
+                    n.travel(&mut *fnc);
+                }
+
+                body.travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::Foreach { iter, body, .. }) => {
+                iter.travel(&mut *fnc);
+                body.travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::FunctionDefinition { body, .. }) => {
+                body.travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::Struct {
+                methods, overloads, ..
+            })
+            | Node::Stmt(Stmt::Enum {
+                methods, overloads, ..
+            }) => {
+                for method in methods {
+                    method.travel(&mut *fnc);
+                }
+
+                for overload in overloads {
+                    overload.travel(&mut *fnc);
+                }
+            }
+            Node::Stmt(Stmt::Defer { stmt, .. }) => {
+                stmt.travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::Overload { block, .. }) => {
+                block.travel(&mut *fnc);
+            }
+            Node::Stmt(Stmt::ExprStmt { stmt, .. }) => {
+                stmt.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Block { expr, .. }) => {
+                for i in expr {
+                    i.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::Tuple { expr, .. }) => {
+                for i in expr {
+                    i.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::If {
+                condition,
+                then,
+                elsebranch,
+                ..
+            }) => {
+                condition.travel(&mut *fnc);
+                then.travel(&mut *fnc);
+                if let Some(n) = elsebranch {
+                    n.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::Call { func, args, .. }) => {
+                func.travel(&mut *fnc);
+                for arg in args {
+                    arg.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::New { ty, .. }) => match ty {
+                Either::Right(n) => n.travel(&mut *fnc),
+                _ => (),
+            },
+            Node::Expr(Expr::StructObj {
+                structobj, fields, ..
+            }) => {
+                structobj.travel(&mut *fnc);
+                for field in fields {
+                    field.1.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::Member { obj, .. }) => {
+                obj.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::IncrementPrefix { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::IncrementPostfix { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::DecrementPrefix { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::DecrementPostfix { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Array { expr, .. }) => {
+                for i in expr {
+                    i.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::Move { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Index { obj, index, .. }) => {
+                obj.travel(&mut *fnc);
+                index.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Dereference { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Attempt {
+                value,
+                valueexpr,
+                nullfailexpr,
+                ..
+            }) => {
+                value.travel(&mut *fnc);
+                valueexpr.travel(&mut *fnc);
+                nullfailexpr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Default { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Return { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Match { value, matches, .. }) => {
+                value.travel(&mut *fnc);
+                for matched in matches {
+                    matched.1.travel(&mut *fnc);
+                }
+            }
+            Node::Expr(Expr::Free { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Yield { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Binary { left, right, .. }) => {
+                left.travel(&mut *fnc);
+                right.travel(&mut *fnc);
+            }
+            Node::Expr(Expr::Unary { expr, .. }) => {
+                expr.travel(&mut *fnc);
+            }
+            _ => (),
+        }
+    }
+}
+
 fn operator_precedence(op: &str) -> u8 {
     match op {
         "?" | ".." | "!" | "~" | "(" | ")" => 0,
@@ -6263,5 +6441,49 @@ mod tests {
             output.expect_err("Function didn't fail."),
             vec![(ParserError::UnexpectedToken, CodePlace::new(1, 8)),],
         );
+    }
+
+    #[test]
+    fn asttraversal_test1() {
+        let tokens = lexer(b"if (x > 5) {} else {}").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse(&arena, &tokens);
+
+        assert_eq!(
+            output.as_ref().expect("Assertion #1 failed."),
+            &[arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                stmt: arena.alloc(Node::Expr(Expr::If {
+                    condition: arena.alloc(Node::Expr(Expr::Binary {
+                        op: Cow::Borrowed(">"),
+                        left: arena.alloc(Node::Expr(Expr::Ident {
+                            expr: "x",
+                            pos: CodePlace::new(1, 5)
+                        })),
+                        right: arena.alloc(Node::Expr(Expr::Number {
+                            expr: 5,
+                            pos: CodePlace::new(1, 9)
+                        })),
+                        pos: CodePlace::new(1, 9),
+                    })),
+                    then: arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 13)
+                    })),
+                    elsebranch: Some(arena.alloc(Node::Expr(Expr::Block {
+                        expr: Vec::new(),
+                        pos: CodePlace::new(1, 21)
+                    }))),
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1)
+            }))],
+        );
+
+        let ast = output.unwrap()[0];
+        let mut nodecount = 0;
+        ast.travel(&mut |_: &Node| nodecount += 1);
+        assert_eq!(nodecount, 7);
     }
 }
