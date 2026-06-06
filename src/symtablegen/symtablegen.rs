@@ -15,7 +15,7 @@ pub struct Symbol<'a, 'src> {
 #[derive(Debug, PartialEq, Clone)]
 pub struct Scope<'a, 'src> {
     parent: Option<&'a Node<'a, 'src>>,
-    owner: Option<&'a Node<'a, 'src>>,
+    owner: &'a Node<'a, 'src>,
     isglobal: bool,
 }
 
@@ -107,7 +107,7 @@ fn create_scopes<'a, 'src>(
             Node::Expr(Expr::Block { expr, .. }) => {
                 scopes.push(Scope {
                     parent: parent,
-                    owner: Some(ast),
+                    owner: ast,
                     isglobal: parent.is_none(),
                 });
                 for i in expr {
@@ -228,7 +228,17 @@ pub fn gensymtable<'a, 'src>(
                     kind: SymbolKind::GlobalConst,
                     ast: ast,
                     id: id,
-                    scope: scopes[id].clone(),
+                    scope: {
+                        if let Some(n) = scopes.get(0) {
+                            n.clone()
+                        } else {
+                            Scope {
+                                parent: None,
+                                owner: ast,
+                                isglobal: true,
+                            }
+                        }
+                    },
                 });
                 id += 1;
             }
@@ -237,7 +247,17 @@ pub fn gensymtable<'a, 'src>(
                     kind: SymbolKind::GlobalMut,
                     ast: ast,
                     id: id,
-                    scope: scopes[id].clone(),
+                    scope: {
+                        if let Some(n) = scopes.get(0) {
+                            n.clone()
+                        } else {
+                            Scope {
+                                parent: None,
+                                owner: ast,
+                                isglobal: true,
+                            }
+                        }
+                    },
                 });
                 id += 1;
             }
@@ -246,7 +266,17 @@ pub fn gensymtable<'a, 'src>(
                     kind: SymbolKind::Enum,
                     ast: ast,
                     id: id,
-                    scope: scopes[id].clone(),
+                    scope: {
+                        if let Some(n) = scopes.get(0) {
+                            n.clone()
+                        } else {
+                            Scope {
+                                parent: None,
+                                owner: ast,
+                                isglobal: true,
+                            }
+                        }
+                    },
                 });
                 id += 1;
             }
@@ -255,7 +285,17 @@ pub fn gensymtable<'a, 'src>(
                     kind: SymbolKind::Struct,
                     ast: ast,
                     id: id,
-                    scope: scopes[id].clone(),
+                    scope: {
+                        if let Some(n) = scopes.get(0) {
+                            n.clone()
+                        } else {
+                            Scope {
+                                parent: None,
+                                owner: ast,
+                                isglobal: true,
+                            }
+                        }
+                    },
                 });
                 id += 1;
             }
@@ -264,7 +304,17 @@ pub fn gensymtable<'a, 'src>(
                     kind: SymbolKind::Function,
                     ast: ast,
                     id: id,
-                    scope: scopes[id].clone(),
+                    scope: {
+                        if let Some(n) = scopes.get(0) {
+                            n.clone()
+                        } else {
+                            Scope {
+                                parent: None,
+                                owner: ast,
+                                isglobal: true,
+                            }
+                        }
+                    },
                 });
                 id += 1;
             }
@@ -285,7 +335,6 @@ mod tests {
         let tokens = lexer(b"const x: i32;").unwrap();
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
-        let scope = create_scopes(&asts, None);
 
         assert_eq!(
             symtable.unwrap(),
@@ -293,7 +342,11 @@ mod tests {
                 kind: SymbolKind::GlobalConst,
                 ast: asts[0],
                 id: 0,
-                scope: scope[0].clone(),
+                scope: Scope {
+                    parent: None,
+                    owner: asts[0],
+                    isglobal: true,
+                },
             }]
         );
     }
@@ -304,7 +357,6 @@ mod tests {
         let tokens = lexer(b"mut x: i32;").unwrap();
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
-        let scope = create_scopes(&asts, None);
 
         assert_eq!(
             symtable.unwrap(),
@@ -312,7 +364,11 @@ mod tests {
                 kind: SymbolKind::GlobalMut,
                 ast: asts[0],
                 id: 0,
-                scope: scope[0].clone(),
+                scope: Scope {
+                    parent: None,
+                    owner: asts[0],
+                    isglobal: true,
+                },
             }]
         );
     }
@@ -342,7 +398,6 @@ mod tests {
         let tokens = lexer(b"struct X {}").unwrap();
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
-        let scope = create_scopes(&asts, None);
 
         assert_eq!(
             symtable.unwrap(),
@@ -350,7 +405,11 @@ mod tests {
                 kind: SymbolKind::Struct,
                 ast: asts[0],
                 id: 0,
-                scope: scope[0].clone(),
+                scope: Scope {
+                    parent: None,
+                    owner: asts[0],
+                    isglobal: true,
+                },
             }]
         );
     }
@@ -361,7 +420,6 @@ mod tests {
         let tokens = lexer(b"enum X: i32 {}").unwrap();
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
-        let scope = create_scopes(&asts, None);
 
         assert_eq!(
             symtable.unwrap(),
@@ -369,7 +427,11 @@ mod tests {
                 kind: SymbolKind::Enum,
                 ast: asts[0],
                 id: 0,
-                scope: scope[0].clone(),
+                scope: Scope {
+                    parent: None,
+                    owner: asts[0],
+                    isglobal: true,
+                },
             }]
         );
     }
@@ -389,10 +451,10 @@ mod tests {
                         Node::Stmt(Stmt::ExprStmt { stmt, .. }) => Some(stmt),
                         _ => unreachable!(),
                     },
-                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
+                    owner: arena.alloc(Node::Expr(Expr::Block {
                         expr: Vec::new(),
                         pos: CodePlace::new(1, 13)
-                    }))),
+                    })),
                     isglobal: false,
                 },
                 Scope {
@@ -400,10 +462,10 @@ mod tests {
                         Node::Stmt(Stmt::ExprStmt { stmt, .. }) => Some(stmt),
                         _ => unreachable!(),
                     },
-                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
+                    owner: arena.alloc(Node::Expr(Expr::Block {
                         expr: Vec::new(),
                         pos: CodePlace::new(1, 21)
-                    }))),
+                    })),
                     isglobal: false,
                 }
             ],
@@ -422,7 +484,7 @@ mod tests {
             vec![
                 Scope {
                     parent: Some(asts[0]),
-                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
+                    owner: arena.alloc(Node::Expr(Expr::Block {
                         expr: match asts[0] {
                             Node::Stmt(Stmt::While { body, .. }) => match body {
                                 Node::Expr(Expr::Block { expr, .. }) => expr.clone(),
@@ -431,7 +493,7 @@ mod tests {
                             _ => unreachable!(),
                         },
                         pos: CodePlace::new(1, 16)
-                    }))),
+                    })),
                     isglobal: false,
                 },
                 Scope {
@@ -445,10 +507,10 @@ mod tests {
                         },
                         _ => unreachable!(),
                     }),
-                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
+                    owner: arena.alloc(Node::Expr(Expr::Block {
                         expr: Vec::new(),
                         pos: CodePlace::new(1, 28)
-                    }))),
+                    })),
                     isglobal: false,
                 },
                 Scope {
@@ -462,10 +524,10 @@ mod tests {
                         },
                         _ => unreachable!(),
                     }),
-                    owner: Some(arena.alloc(Node::Expr(Expr::Block {
+                    owner: arena.alloc(Node::Expr(Expr::Block {
                         expr: Vec::new(),
                         pos: CodePlace::new(1, 36)
-                    }))),
+                    })),
                     isglobal: false,
                 },
             ],
