@@ -3175,6 +3175,7 @@ fn parse_expr<'a, 'src>(
 mod tests {
     use super::*;
     use crate::lexer::lexer::lexer;
+    use pretty_assertions::assert_eq;
 
     #[test]
     fn gettok_macro_test1() -> Result<(), Vec<(ParserError, CodePlace)>> {

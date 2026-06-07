@@ -6,3 +6,6 @@ edition = "2024"
 [dependencies]
 clap = { version = "4.0", features = ["derive"] }
 typed-arena = "2.0.2"
+
+[dev-dependencies]
+pretty_assertions = "1.4.1"

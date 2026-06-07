@@ -31,8 +31,8 @@ pub enum SymbolKind {
     Function,
     Struct,
     Enum,
-    GlobalConst,
-    GlobalMut,
+    Const,
+    Mut,
 }
 
 #[derive(Debug, PartialEq)]
@@ -50,14 +50,14 @@ fn gensym<'a, 'src>(
 ) -> Option<Result<Symbol<'a, 'src>, (SymbolTableError, CodePlace)>> {
     match ast {
         Node::Stmt(Stmt::Const { name, .. }) => Some(Ok(Symbol {
-            kind: SymbolKind::GlobalConst,
+            kind: SymbolKind::Const,
             ast: ast,
             id: id,
             name: name,
             scopeid: scopeid,
         })),
         Node::Stmt(Stmt::Mut { name, .. }) => Some(Ok(Symbol {
-            kind: SymbolKind::GlobalMut,
+            kind: SymbolKind::Mut,
             ast: ast,
             id: id,
             name: name,
@@ -188,6 +188,7 @@ pub fn gensymtable<'a, 'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pretty_assertions::assert_eq;
 
     #[test]
     fn gensymtable_test1() {
@@ -207,7 +208,7 @@ mod tests {
             vec![Scope {
                 scopeid: scopeid.clone(),
                 symbols: vec![Symbol {
-                    kind: SymbolKind::GlobalConst,
+                    kind: SymbolKind::Const,
                     ast: asts[0],
                     id: 0,
                     name: "x",
@@ -235,7 +236,7 @@ mod tests {
             vec![Scope {
                 scopeid: scopeid.clone(),
                 symbols: vec![Symbol {
-                    kind: SymbolKind::GlobalMut,
+                    kind: SymbolKind::Mut,
                     ast: asts[0],
                     id: 0,
                     name: "x",
@@ -341,6 +342,129 @@ mod tests {
                     scopeid: scopeid.clone(),
                 }],
             }]
+        );
+    }
+
+    #[test]
+    fn gensymtable_test6() {
+        let arena = Arena::new();
+        let tokens = lexer(b"const x: i32 = 5; if (x > 5) {mut y: i32 = 10; const z: i32 = 15;} else {const t: i32 = 20;}").unwrap();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts);
+        let scopeid1 = ScopeId {
+            parent: None,
+            owner: asts[0],
+            scopenum: 0,
+            isglobal: true,
+        };
+        let scopeid2 = ScopeId {
+            parent: match asts[1] {
+                Node::Stmt(Stmt::ExprStmt { stmt: n, .. }) => Some(n),
+                _ => unreachable!(),
+            },
+            owner: match asts[1] {
+                Node::Stmt(Stmt::ExprStmt {
+                    stmt: Node::Expr(Expr::If { then, .. }),
+                    ..
+                }) => then,
+                _ => unreachable!(),
+            },
+            scopenum: 1,
+            isglobal: false,
+        };
+        let scopeid3 = ScopeId {
+            parent: match asts[1] {
+                Node::Stmt(Stmt::ExprStmt { stmt: n, .. }) => Some(n),
+                _ => unreachable!(),
+            },
+            owner: match asts[1] {
+                Node::Stmt(Stmt::ExprStmt {
+                    stmt: Node::Expr(Expr::If { elsebranch, .. }),
+                    ..
+                }) => elsebranch.unwrap(),
+                _ => unreachable!(),
+            },
+            scopenum: 2,
+            isglobal: false,
+        };
+
+        assert_eq!(
+            symtable.as_ref().unwrap()[0],
+            Scope {
+                scopeid: scopeid1.clone(),
+                symbols: vec![Symbol {
+                    kind: SymbolKind::Const,
+                    ast: asts[0],
+                    id: 0,
+                    name: "x",
+                    scopeid: scopeid1.clone(),
+                },],
+            },
+            "Assertion #1 failed."
+        );
+        assert_eq!(
+            symtable.as_ref().unwrap()[1],
+            Scope {
+                scopeid: scopeid2.clone(),
+                symbols: vec![
+                    Symbol {
+                        kind: SymbolKind::Mut,
+                        ast: match asts[1] {
+                            Node::Stmt(Stmt::ExprStmt {
+                                stmt: Node::Expr(Expr::If { then, .. }),
+                                ..
+                            }) => match then {
+                                Node::Expr(Expr::Block { expr, .. }) => expr[0],
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        },
+                        id: 0,
+                        name: "y",
+                        scopeid: scopeid2.clone(),
+                    },
+                    Symbol {
+                        kind: SymbolKind::Const,
+                        ast: match asts[1] {
+                            Node::Stmt(Stmt::ExprStmt {
+                                stmt: Node::Expr(Expr::If { then, .. }),
+                                ..
+                            }) => match then {
+                                Node::Expr(Expr::Block { expr, .. }) => expr[1],
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        },
+                        id: 1,
+                        name: "z",
+                        scopeid: scopeid2.clone(),
+                    },
+                ],
+            },
+            "Assertion #2 failed."
+        );
+        assert_eq!(
+            symtable.as_ref().unwrap()[2],
+            Scope {
+                scopeid: scopeid3.clone(),
+                symbols: vec![Symbol {
+                    kind: SymbolKind::Const,
+                    ast: match asts[1] {
+                        Node::Stmt(Stmt::ExprStmt {
+                            stmt: Node::Expr(Expr::If { elsebranch, .. }),
+                            ..
+                        }) => match elsebranch.unwrap() {
+                            Node::Expr(Expr::Block { expr, .. }) => expr[0],
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    },
+                    id: 0,
+                    name: "t",
+                    scopeid: scopeid3.clone(),
+                },],
+            },
+            "Assertion #3 failed."
         );
     }
 }
