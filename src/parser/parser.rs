@@ -347,21 +347,25 @@ pub enum MatchType<'a, 'src> {
 }
 
 impl<'a, 'src> Node<'a, 'src> {
-    fn travel<F>(&self, fnc: &mut F)
+    pub fn travel<F>(&'a self, fnc: &mut F, parent: Option<&'a Self>, recursionlevel: u64)
     where
-        F: for<'b> FnMut(&'b Node<'b, 'src>),
+        F: FnMut(&'a Node<'a, 'src>, Option<&'a Self>, u64),
     {
-        fnc(self);
+        fnc(self, parent, recursionlevel);
         match self {
             Node::Stmt(Stmt::Const { value, .. }) if value.is_some() => {
-                value.unwrap().travel(&mut *fnc);
+                value
+                    .unwrap()
+                    .travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::Mut { value, .. }) if value.is_some() => {
-                value.unwrap().travel(&mut *fnc);
+                value
+                    .unwrap()
+                    .travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::While { cond, body, .. }) => {
-                cond.travel(&mut *fnc);
-                body.travel(&mut *fnc);
+                cond.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                body.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::For {
                 init,
@@ -371,25 +375,25 @@ impl<'a, 'src> Node<'a, 'src> {
                 ..
             }) => {
                 if let Some(n) = init {
-                    n.travel(&mut *fnc);
+                    n.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
 
                 if let Some(n) = cond {
-                    n.travel(&mut *fnc);
+                    n.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
 
                 if let Some(n) = update {
-                    n.travel(&mut *fnc);
+                    n.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
 
-                body.travel(&mut *fnc);
+                body.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::Foreach { iter, body, .. }) => {
-                iter.travel(&mut *fnc);
-                body.travel(&mut *fnc);
+                iter.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                body.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::FunctionDefinition { body, .. }) => {
-                body.travel(&mut *fnc);
+                body.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::Struct {
                 methods, overloads, ..
@@ -398,30 +402,30 @@ impl<'a, 'src> Node<'a, 'src> {
                 methods, overloads, ..
             }) => {
                 for method in methods {
-                    method.travel(&mut *fnc);
+                    method.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
 
                 for overload in overloads {
-                    overload.travel(&mut *fnc);
+                    overload.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Stmt(Stmt::Defer { stmt, .. }) => {
-                stmt.travel(&mut *fnc);
+                stmt.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::Overload { block, .. }) => {
-                block.travel(&mut *fnc);
+                block.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Stmt(Stmt::ExprStmt { stmt, .. }) => {
-                stmt.travel(&mut *fnc);
+                stmt.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Block { expr, .. }) => {
                 for i in expr {
-                    i.travel(&mut *fnc);
+                    i.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::Tuple { expr, .. }) => {
                 for i in expr {
-                    i.travel(&mut *fnc);
+                    i.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::If {
@@ -430,59 +434,59 @@ impl<'a, 'src> Node<'a, 'src> {
                 elsebranch,
                 ..
             }) => {
-                condition.travel(&mut *fnc);
-                then.travel(&mut *fnc);
+                condition.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                then.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 if let Some(n) = elsebranch {
-                    n.travel(&mut *fnc);
+                    n.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::Call { func, args, .. }) => {
-                func.travel(&mut *fnc);
+                func.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 for arg in args {
-                    arg.travel(&mut *fnc);
+                    arg.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::New { ty, .. }) => match ty {
-                Either::Right(n) => n.travel(&mut *fnc),
+                Either::Right(n) => n.travel(&mut *fnc, Some(self), recursionlevel + 1),
                 _ => (),
             },
             Node::Expr(Expr::StructObj {
                 structobj, fields, ..
             }) => {
-                structobj.travel(&mut *fnc);
+                structobj.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 for field in fields {
-                    field.1.travel(&mut *fnc);
+                    field.1.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::Member { obj, .. }) => {
-                obj.travel(&mut *fnc);
+                obj.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::IncrementPrefix { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::IncrementPostfix { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::DecrementPrefix { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::DecrementPostfix { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Array { expr, .. }) => {
                 for i in expr {
-                    i.travel(&mut *fnc);
+                    i.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::Move { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Index { obj, index, .. }) => {
-                obj.travel(&mut *fnc);
-                index.travel(&mut *fnc);
+                obj.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                index.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Dereference { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Attempt {
                 value,
@@ -490,34 +494,34 @@ impl<'a, 'src> Node<'a, 'src> {
                 nullfailexpr,
                 ..
             }) => {
-                value.travel(&mut *fnc);
-                valueexpr.travel(&mut *fnc);
-                nullfailexpr.travel(&mut *fnc);
+                value.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                valueexpr.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                nullfailexpr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Default { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Return { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Match { value, matches, .. }) => {
-                value.travel(&mut *fnc);
+                value.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 for matched in matches {
-                    matched.1.travel(&mut *fnc);
+                    matched.1.travel(&mut *fnc, Some(self), recursionlevel + 1);
                 }
             }
             Node::Expr(Expr::Free { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Yield { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Binary { left, right, .. }) => {
-                left.travel(&mut *fnc);
-                right.travel(&mut *fnc);
+                left.travel(&mut *fnc, Some(self), recursionlevel + 1);
+                right.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Unary { expr, .. }) => {
-                expr.travel(&mut *fnc);
+                expr.travel(&mut *fnc, Some(self), recursionlevel + 1);
             }
             _ => (),
         }
@@ -6483,7 +6487,7 @@ mod tests {
 
         let ast = output.unwrap()[0];
         let mut nodecount = 0;
-        ast.travel(&mut |_: &Node| nodecount += 1);
+        ast.travel(&mut |_, _, _| nodecount += 1, None, 0);
         assert_eq!(nodecount, 7);
     }
 }
