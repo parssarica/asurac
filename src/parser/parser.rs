@@ -1521,9 +1521,16 @@ fn parse_struct<'a, 'src>(
     let mut fields: Vec<(&'src str, Type, bool)> = Vec::new();
     let mut methods: Vec<&'a Node<'a, 'src>> = Vec::new();
     let mut overloads: Vec<&'a Node<'a, 'src>> = Vec::new();
+    let mut generics: Option<Vec<(&'src str, Vec<Type<'a, 'src>>)>> = None;
 
     match *gettok!(tokens, 2) {
         TokenType::LeftCurlyBracket => (),
+        TokenType::Keyword(s) if s == "generic" => {
+            let generic = parse_generic(arena, gettokrange!(tokens, 2..))?;
+
+            tokprog += generic.1;
+            generics = Some(generic.0);
+        }
         _ => return Err(vec![(ParserError::UnexpectedToken, tokens[2].place)]),
     }
 
@@ -1591,7 +1598,7 @@ fn parse_struct<'a, 'src>(
             methods: methods,
             overloads: overloads,
             ispublic: ispublic,
-            generics: Vec::new(),
+            generics: generics.unwrap_or_else(Vec::new),
             pos: tokens[0].place,
         })),
         tokprog,
@@ -4747,6 +4754,28 @@ mod tests {
                 }))],
                 ispublic: false,
                 generics: Vec::new(),
+                pos: CodePlace::new(1, 1),
+            }))]
+        );
+    }
+
+    #[test]
+    fn parse_struct_test6() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"struct X generic T {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.unwrap().0,
+            vec![arena.alloc(Node::Stmt(Stmt::Struct {
+                name: "X",
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: vec![("T", Vec::new()),],
                 pos: CodePlace::new(1, 1),
             }))]
         );
