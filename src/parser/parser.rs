@@ -2129,7 +2129,7 @@ fn parse_if_expr<'a, 'src>(
                             errs.extend(expr.unwrap_err());
                             (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
                         } else {
-                            (Some(expr.as_ref().unwrap().0), expr.as_ref().unwrap().1 + 2)
+                            (Some(expr.as_ref().unwrap().0), expr.as_ref().unwrap().1 + 1)
                         }
                     }
                     TokenType::Keyword(s) if s == "if" => {
@@ -2760,7 +2760,7 @@ fn parse_expr<'a, 'src>(
                 errs.extend(l.as_ref().unwrap_err());
                 skip_next(tokens, &safetoks)
             } else {
-                l.as_ref().unwrap().1 - 1
+                l.as_ref().unwrap().1
             };
 
             if l.is_ok() {
