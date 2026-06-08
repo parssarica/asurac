@@ -3,12 +3,19 @@ pub enum State : i32 {
     ON = 1,
     ERROR = 2
 
-    // Enum Method: Pure logic based on the enum variant
     pub fn is_operational(self) -> bool {
         return match (self) {
-            State.ON  => true,
-            _         => false
+            State.ON  => { true },
+            _         => { false }
         };
+    }
+
+    // Generic function inside an enum (No generics on the enum itself, but its methods can be generic)
+    pub fn process_value(self, val: T) -> T generic T: i32, f32 {
+        if (self == State.ON) {
+            return val;
+        }
+        return val * 0; // Clears the value if system is not operational
     }
 }
 
@@ -16,15 +23,21 @@ pub struct Point {
     pub x: i32;
     pub y: i32;
 
-    // Struct Method: Mutates the internal state via a pointer
     pub fn shift_x(self*, amount: i32) {
-        // self is a pointer, so we use ->
         self->x = self->x + amount;
     }
 
-    pub operator +(self, other: Point) -> Point {
+    pub operator +(other: Point) -> Point {
         return Point { x: self.x + other.x, y: self.y + other.y };
     }
+}
+
+// Global generic function with constraints
+pub fn max(a: T, b: T) -> T generic T: i32, f32 {
+    if (a > b) {
+        return a;
+    }
+    return b;
 }
 
 pub fn get_initial_state(active: bool) -> State? {

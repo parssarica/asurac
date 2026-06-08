@@ -95,6 +95,7 @@ pub enum Stmt<'a, 'src> {
         returntype: Option<Type<'a, 'src>>,
         body: &'a Node<'a, 'src>,
         ispublic: bool,
+        generics: Vec<(&'src str, Vec<Type<'a, 'src>>)>,
         pos: CodePlace,
     },
     Struct {
@@ -103,6 +104,7 @@ pub enum Stmt<'a, 'src> {
         methods: Vec<&'a Node<'a, 'src>>,
         overloads: Vec<&'a Node<'a, 'src>>,
         ispublic: bool,
+        generics: Vec<(&'src str, Vec<Type<'a, 'src>>)>,
         pos: CodePlace,
     },
     Defer {
@@ -790,6 +792,72 @@ fn parse_type<'a, 'src>(
     }
 }
 
+fn parse_generic<'a, 'src>(
+    arena: &'a Arena<Node<'a, 'src>>,
+    tokens: &[Token<'src>],
+) -> Result<(Vec<(&'src str, Vec<Type<'a, 'src>>)>, usize), Vec<(ParserError, CodePlace)>> {
+    let mut generics: Vec<(&'src str, Vec<Type<'a, 'src>>)> = Vec::new();
+    let mut tokprog = 1;
+    let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
+    let mut genericname: Option<&'src str> = None;
+
+    while tokprog < tokens.len() {
+        let mut generictypes: Vec<Type<'a, 'src>> = Vec::new();
+        match *gettok!(tokens, tokprog) {
+            TokenType::Ident(s) => {
+                tokprog += 1;
+                genericname = Some(s)
+            }
+            TokenType::LeftCurlyBracket => break,
+            _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
+        }
+
+        if tokprog < tokens.len() {
+            match tokens[tokprog].toktype {
+                TokenType::LeftCurlyBracket => (),
+                TokenType::Comma => tokprog += 1,
+                TokenType::Colon => {
+                    let mut generictype: Type<'a, 'src>;
+                    let mut typetokprog;
+
+                    tokprog += 1;
+                    loop {
+                        match parse_type(arena, gettokrange!(tokens, tokprog..)) {
+                            Ok(n) => (generictype, typetokprog) = n,
+                            Err(e) => {
+                                errs.extend((&e).iter().copied());
+                                skip_next(tokens, &[TokenType::Comma, TokenType::LeftCurlyBracket]);
+                                continue;
+                            }
+                        }
+                        generictypes.push(generictype);
+                        tokprog += typetokprog;
+                        if tokprog < tokens.len() {
+                            match tokens[tokprog].toktype {
+                                TokenType::Comma => tokprog += 1,
+                                _ => break,
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
+            }
+        }
+
+        if let Some(s) = genericname {
+            generics.push((s, generictypes));
+        }
+    }
+
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((generics, tokprog))
+    }
+}
+
 fn parse_function<'a, 'src>(
     arena: &'a Arena<Node<'a, 'src>>,
     tokens: &[Token<'src>],
@@ -804,7 +872,8 @@ fn parse_function<'a, 'src>(
             None
         }
     };
-    let mut arguments: Vec<(&'src str, Type)> = Vec::new();
+    let mut arguments: Vec<(&'src str, Type<'a, 'src>)> = Vec::new();
+    let mut generics: Vec<(&'src str, Vec<Type<'a, 'src>>)> = Vec::new();
     let mut return_type_given = true;
 
     match *gettok!(tokens, 2) {
@@ -899,6 +968,26 @@ fn parse_function<'a, 'src>(
                 (Some(b.unwrap().0), tokprog2)
             }
         }
+        TokenType::Keyword(s) if s == "generic" => {
+            match parse_generic(arena, gettokrange!(tokens, tokprog + 3..)) {
+                Ok(n) => {
+                    tokprog += n.1 + 3;
+                    generics = n.0;
+                    let b = parse_stmt_group(arena, gettokrange!(tokens, tokprog..));
+                    if b.is_err() {
+                        errs.extend(b.as_ref().unwrap_err().iter().copied());
+                        (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
+                    } else {
+                        let tokprog2 = b.as_ref().unwrap().1;
+                        (Some(b.unwrap().0), tokprog2)
+                    }
+                }
+                Err(e) => {
+                    errs.extend((&e).iter().copied());
+                    (None, 0)
+                }
+            }
+        }
         _ => {
             errs.push((ParserError::UnexpectedToken, tokens[tokprog + 3].place));
             (None, 0)
@@ -922,6 +1011,7 @@ fn parse_function<'a, 'src>(
                 returntype: returntype,
                 body: body.unwrap(),
                 ispublic: ispublic,
+                generics: generics,
                 pos: tokens[0].place,
             })),
             tokprog + 1,
@@ -1501,6 +1591,7 @@ fn parse_struct<'a, 'src>(
             methods: methods,
             overloads: overloads,
             ispublic: ispublic,
+            generics: Vec::new(),
             pos: tokens[0].place,
         })),
         tokprog,
@@ -3725,6 +3816,7 @@ mod tests {
                     pos: CodePlace::new(1, 12)
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3752,6 +3844,7 @@ mod tests {
                     pos: CodePlace::new(1, 19)
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3782,6 +3875,7 @@ mod tests {
                     pos: CodePlace::new(1, 18)
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3815,6 +3909,7 @@ mod tests {
                     pos: CodePlace::new(1, 25)
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3839,6 +3934,7 @@ mod tests {
                     pos: CodePlace::new(1, 16)
                 })),
                 ispublic: true,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 5),
             }))]
         );
@@ -3869,6 +3965,7 @@ mod tests {
                     pos: CodePlace::new(1, 15)
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3902,6 +3999,7 @@ mod tests {
                     pos: CodePlace::new(1, 16),
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -3941,8 +4039,34 @@ mod tests {
                     pos: CodePlace::new(1, 26)
                 })),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
+        );
+    }
+
+    #[test]
+    fn parse_function_test10() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"fn genericfnc() generic T {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                name: "genericfnc",
+                arguments: Vec::new(),
+                returntype: None,
+                body: arena.alloc(Node::Expr(Expr::Block {
+                    expr: Vec::new(),
+                    pos: CodePlace::new(1, 28),
+                })),
+                ispublic: false,
+                generics: vec![("T", Vec::new()),],
+                pos: CodePlace::new(1, 1),
+            }))],
         );
     }
 
@@ -4484,6 +4608,7 @@ mod tests {
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -4505,6 +4630,7 @@ mod tests {
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -4526,6 +4652,7 @@ mod tests {
                 methods: Vec::new(),
                 overloads: Vec::new(),
                 ispublic: true,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 5),
             }))]
         );
@@ -4562,10 +4689,12 @@ mod tests {
                         pos: CodePlace::new(1, 34)
                     })),
                     ispublic: true,
+                    generics: Vec::new(),
                     pos: CodePlace::new(1, 15),
                 }))],
                 overloads: Vec::new(),
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -4617,6 +4746,7 @@ mod tests {
                     pos: CodePlace::new(1, 24),
                 }))],
                 ispublic: false,
+                generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
             }))]
         );
@@ -6290,6 +6420,7 @@ mod tests {
                         pos: CodePlace::new(1, 54)
                     })),
                     ispublic: true,
+                    generics: Vec::new(),
                     pos: CodePlace::new(1, 25),
                 }))],
                 overloads: Vec::new(),
@@ -6490,5 +6621,71 @@ mod tests {
         let mut nodecount = 0;
         ast.travel(&mut |_, _, _| nodecount += 1, None, 0);
         assert_eq!(nodecount, 7);
+    }
+
+    #[test]
+    fn parse_generic_test1() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"generic T").unwrap();
+
+        let output = parse_generic(&arena, &tokens);
+
+        assert_eq!(output.unwrap().0, vec![("T", Vec::new()),],);
+    }
+
+    #[test]
+    fn parse_generic_test2() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"generic T: i32, f32").unwrap();
+
+        let output = parse_generic(&arena, &tokens);
+
+        assert_eq!(
+            output.unwrap().0,
+            vec![(
+                "T",
+                vec![
+                    Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 12),
+                    },
+                    Type::Normal {
+                        name: "f32",
+                        pos: CodePlace::new(1, 17),
+                    },
+                ]
+            ),],
+        );
+    }
+
+    #[test]
+    fn parse_generic_test3() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"generic T, U: i32, f32").unwrap();
+
+        let output = parse_generic(&arena, &tokens);
+
+        assert_eq!(
+            output.unwrap().0,
+            vec![
+                ("T", Vec::new()),
+                (
+                    "U",
+                    vec![
+                        Type::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 15),
+                        },
+                        Type::Normal {
+                            name: "f32",
+                            pos: CodePlace::new(1, 20),
+                        },
+                    ]
+                ),
+            ],
+        );
     }
 }

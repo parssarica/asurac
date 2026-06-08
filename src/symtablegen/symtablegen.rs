@@ -1,7 +1,5 @@
-use crate::lexer::lexer::lexer;
-use crate::parser::parser::{parse, Expr, Node, Stmt};
+use crate::parser::parser::{Expr, Node, Stmt};
 use crate::CodePlace;
-use typed_arena::Arena;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct ScopeId<'a, 'src> {
@@ -188,7 +186,10 @@ pub fn gensymtable<'a, 'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lexer::lexer::lexer;
+    use crate::parser::parser::parse;
     use pretty_assertions::assert_eq;
+    use typed_arena::Arena;
 
     #[test]
     fn gensymtable_test1() {

@@ -321,7 +321,7 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
         "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield", "while", "pub",
-        "attempt", "match", "enum", "operator", "continue", "break", "false", "true",
+        "attempt", "match", "enum", "operator", "continue", "break", "false", "true", "generic",
     ];
     let operators: [&[u8]; _] = [
         b"->", b"?", b"+", b"-", b"*", b"/", b"=>", b"!", b"=", b"==", b"!=", b"&&", b"||", b"<",

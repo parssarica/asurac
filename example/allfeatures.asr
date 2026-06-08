@@ -1,103 +1,104 @@
 const util: mod = import("utils.asr");
 
-pub struct Container {
+// A generic struct
+pub struct Container generic T {
     pub id: i32;
+    pub payload: T;
     pub data: vec<string>;
+
+    // Generic method on a generic struct
+    // Reuses the struct's 'T' parameter, but can also introduce its own parameters via 'generic'
+    pub fn update_payload(self*, new_val: T) {
+        self->payload = new_val;
+        self->data.push("Payload Updated");
+    }
+
+    pub fn log_external(self*, item: U) -> bool generic U: string, i32 {
+        self->data.push("Logged external value");
+        return true;
+    }
 }
 
-fn process_registry(id: i32) -> result<Container*, i32> {
-    if (id < 0) {
-        return 403;
-    }
+fn process_registry(id: i32) -> result<Container<string>*, i32> {
+    if (id < 0) { return 403; }
     
-    mut c: Container* = new Container { 
+    mut c: Container<string>* = new Container<string> { 
         id: id, 
+        payload: "Initial Payload",
         data: new vec<string> 
     };
-    c->data.push("Init");
     return c;
 }
 
 fn main() -> i32 {
     const STDOUT: i32 = 1;
 
-    // --- 1. LOOPS ---
-    
-    // While Loop: Conditional iteration
+    // --- 1. GENERICS IN ACTION ---
+    // Instantiating a generic struct
+    mut int_box: Container<i32> = Container<i32> {
+        id: 1,
+        payload: 100,
+        data: new vec<string>
+    };
+    defer free int_box.data;
+
+    // Calling a generic method
+    int_box.update_payload(200);
+
+    // Calling a method that has its own generic constraints
+    if (int_box.log_external("Debug string")) {
+        println("Logged successfully.");
+    }
+
+    // Calling a global generic function
+    const top_score: f32 = util.max(88.5, 92.3);
+
+    // --- 2. LOOPS ---
     mut counter: i32 = 0;
     while (counter < 2) {
-        printfln("While count: %d", counter);
         counter++;
     }
 
-    // Foreach Loop: Collection/Iterator iteration
     const numbers: [3]i32 = [10, 20, 30];
     foreach (n: i32 in numbers) {
         printfln("Foreach item: %d", n);
     }
 
-    // For Loop: Standard C-style index iteration
-    for (mut i: i32 = 0; i < 3; i++;) {
-        printfln("Standard for index: %d", i);
-    }
+    for (mut i: i32 = 0; i < 3; i++;) {}
 
-    // --- 2. MEMORY MANAGEMENT ---
+    // --- 3. MEMORY MANAGEMENT & METHODS ---
+    mut box: Container<string>* = !process_registry(101); 
     
-    // Prefix '!' (Ensure) handles the Result from process_registry
-    mut box: Container* = !process_registry(101); 
-    
-    // Move ownership: box becomes null, owner takes responsibility
-    mut owner: Container* = move box; 
+    mut owner: Container<string>* = move box; 
     defer {
-        free owner->data; // Deep free for vector
-        free owner;       // Free struct
+        free owner->data; 
+        free owner;       
     }
 
-    // local new: Stack-allocated, auto-cleanup, cannot be moved/returned
-    const temp_point: util.Point* = local new util.Point { x: 5, y: 10 };
+    mut temp_point: util.Point* = local new util.Point { x: 5, y: 10 };
+    temp_point->shift_x(10); 
 
-    // --- 3. VECTORS & POINTERS ---
-    
-    owner->data.push("Asura");
-    owner->data[1] = "Language"; // Direct index (panics if OOB)
-    
-    // Member access via -> and dereference via *
-    const id_val: i32 = (*owner).id;
-    const next_x: i32 = temp_point->x + 5;
-
-    // --- 4. SAFETY & BRANCHING ---
-    
-    // Attempt Expression: Universal unwrap for Optionals/Results
+    // --- 4. SAFETY, BRANCHING & ENUM METHODS ---
     const state_opt: util.State? = util.get_initial_state(true);
-    const current_state: util.State = attempt (state_opt) {
+    const current_state: util.State = attempt state_opt {
         value(s) => s,
-        null     => {
-            println("No state found.");
-            yield util.State.OFF;
-        }
+        null     => { yield util.State.OFF; }
     };
 
-    // Value or Panic / Default
-    const forced: string = owner->data.get(0) or panic "Critical OOB";
-    const fallback: string = owner->data.get(99) or default "None";
+    // Calling a generic method on an Enum value instance
+    const checked_val: f32 = current_state.process_value(55.5);
 
-    // Match and If Expressions (Curly braces mandatory for block forms)
-    const status_label: string = match (current_state) {
-        util.State.ON  => "Running",
-        util.State.OFF => "Idle",
-        _              => "Error"
-    };
+    const forced: string = owner->data.get(0) value or panic "Critical OOB";
+    const fallback: string = owner->data.get(99) value or default "None";
 
-    // If expressions now strictly require curly braces around branches
-    const is_valid: bool = if (id_val > 100) { yield true; } else { yield false; };
+    const is_valid: bool = if (owner->id > 100) { true } else { false };
 
     // --- 5. OPERATORS & SYSCALLS ---
-    
     const p1: util.Point = util.Point { x: 1, y: 1 };
     const p2: util.Point = util.Point { x: 2, y: 2 };
-    const p3: util.Point = p1 + p2; // Custom operator +
+    const p3: util.Point = p1 + p2; 
 
-    syscall(1, STDOUT, "Asura Core Test Success.\n", 26);
+    syscall(1, STDOUT, "Asura Core with Generics Finalized.\n", 36);
 
     return 0;
 }
