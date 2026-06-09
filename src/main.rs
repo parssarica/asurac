@@ -1,6 +1,7 @@
 pub use crate::common::CodePlace;
 use clap::Parser;
 
+mod asttohir;
 mod cli;
 mod common;
 mod compiler;
