@@ -1,3 +1,4 @@
+use crate::asttohir::asttohir::{asttohir, AstToHirLoweringError};
 use crate::lexer::lexer::{lexer, LexerError};
 use crate::parser::parser::{parse, ParserError};
 use crate::symtablegen::symtablegen::{gensymtable, SymbolTableError};
@@ -8,6 +9,7 @@ pub enum CompileError {
     Lexer((LexerError, CodePlace)),
     Parser((ParserError, CodePlace)),
     SymbolTable((SymbolTableError, CodePlace)),
+    AstToHirLowering((AstToHirLoweringError, CodePlace)),
 }
 
 pub fn compile(file: &[u8]) -> Result<(), Vec<CompileError>> {
@@ -23,13 +25,25 @@ pub fn compile(file: &[u8]) -> Result<(), Vec<CompileError>> {
         Err(x) => return Err(x.into_iter().map(|e| CompileError::Parser(e)).collect()),
     };
 
-    let _symtable = match gensymtable(&asttrees) {
+    let symtable = match gensymtable(&asttrees) {
         Ok(n) => n,
         Err(x) => {
             return Err(x
                 .into_iter()
                 .map(|e| CompileError::SymbolTable(e))
                 .collect())
+        }
+    };
+
+    let hirarena = Arena::new();
+
+    let hir = match asttohir(&hirarena, &asttrees, &symtable) {
+        Ok(n) => n,
+        Err(x) => {
+            return Err(x
+                .into_iter()
+                .map(|e| CompileError::AstToHirLowering(e))
+                .collect());
         }
     };
 

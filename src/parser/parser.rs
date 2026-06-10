@@ -84,7 +84,7 @@ pub enum Stmt<'a, 'src> {
     },
     Foreach {
         variable: &'src str,
-        vartype: &'src str,
+        vartype: Type<'a, 'src>,
         iter: &'a Node<'a, 'src>,
         body: &'a Node<'a, 'src>,
         pos: CodePlace,
@@ -1345,20 +1345,22 @@ fn parse_foreach<'a, 'src>(
         _ => errs.push((ParserError::UnexpectedToken, tokens[3].place)),
     }
 
-    let vartype = match *gettok!(tokens, 4) {
-        TokenType::Ident(s) => Some(s),
-        _ => {
-            errs.push((ParserError::UnexpectedToken, tokens[4].place));
-            None
-        }
+    let vartype = parse_type(arena, gettokrange!(tokens, 4..));
+    let mut tokprog = if vartype.is_err() {
+        errs.extend(vartype.as_ref().unwrap_err().iter().copied());
+        skip_next(tokens, &[TokenType::RightParenthesis])
+    } else {
+        vartype.as_ref().unwrap().1
     };
 
-    match *gettok!(tokens, 5) {
+    tokprog += 4;
+
+    match *gettok!(tokens, tokprog) {
         TokenType::Keyword(s) if s == "in" => (),
-        _ => errs.push((ParserError::UnexpectedToken, tokens[5].place)),
+        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
     }
 
-    let iter = parse_expr(arena, gettokrange!(tokens, 6..), 0);
+    let iter = parse_expr(arena, gettokrange!(tokens, tokprog + 1..), 0);
     let tokprog_iter = if iter.is_err() {
         errs.extend(iter.as_ref().unwrap_err().iter().copied());
         skip_next(tokens, &[TokenType::RightParenthesis])
@@ -1366,23 +1368,23 @@ fn parse_foreach<'a, 'src>(
         iter.as_ref().unwrap().1
     };
 
-    match *gettok!(tokens, tokprog_iter + 6) {
+    match *gettok!(tokens, tokprog_iter + tokprog + 1) {
         TokenType::RightParenthesis => (),
         _ => errs.push((ParserError::UnexpectedToken, tokens[6].place)),
     }
 
-    let expr = match *gettok!(tokens, tokprog_iter + 7) {
-        TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog_iter + 7..], 0),
+    let expr = match *gettok!(tokens, tokprog_iter + tokprog + 2) {
+        TokenType::LeftCurlyBracket => parse_expr(arena, &tokens[tokprog_iter + tokprog + 2..], 0),
         _ => Err(vec![(
             ParserError::UnexpectedToken,
-            tokens[tokprog_iter + 7].place,
+            tokens[tokprog_iter + tokprog + 2].place,
         )]),
     };
     let tokprog = if expr.is_err() {
         errs.extend(expr.as_ref().unwrap_err().iter().copied());
-        skip_next(tokens, &[TokenType::RightCurlyBracket])
+        tokprog + tokprog_iter + 2 + skip_next(tokens, &[TokenType::RightCurlyBracket])
     } else {
-        expr.as_ref().unwrap().1
+        tokprog + tokprog_iter + 2 + expr.as_ref().unwrap().1
     };
 
     if errs.len() != 0 {
@@ -1391,12 +1393,12 @@ fn parse_foreach<'a, 'src>(
         Ok((
             arena.alloc(Node::Stmt(Stmt::Foreach {
                 variable: var.unwrap(),
-                vartype: vartype.unwrap(),
+                vartype: vartype.unwrap().0,
                 iter: iter.unwrap().0,
                 body: expr.unwrap().0,
                 pos: tokens[0].place,
             })),
-            tokprog + tokprog_iter + 7,
+            tokprog,
         ))
     }
 }
@@ -4279,7 +4281,10 @@ mod tests {
             output.expect("Function failed for no reason.").0,
             arena.alloc(Node::Stmt(Stmt::Foreach {
                 variable: "n",
-                vartype: "i32",
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 12)
+                },
                 iter: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "numbers",
                     pos: CodePlace::new(1, 19)

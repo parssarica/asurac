@@ -85,6 +85,7 @@ fn main() {
                     println!("Enum declaration found at line {}.", e.1.line)
                 }
             },
+            compiler::CompileError::AstToHirLowering(_) => (),
         });
         std::process::exit(1);
     }
