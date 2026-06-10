@@ -171,6 +171,7 @@ pub fn gensymtable<'a, 'src>(
                 },
                 _ => (),
             },
+            &mut |_, _, _| true,
             None,
             0,
         );

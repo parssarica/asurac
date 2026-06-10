@@ -41,7 +41,7 @@ pub enum HirStmt<'hir, 'src> {
     },
     Foreach {
         variable: &'src str,
-        vartype: &'src str,
+        vartype: &'hir HirType<'hir, 'src>,
         iter: &'hir HirNode<'hir, 'src>,
         body: &'hir HirNode<'hir, 'src>,
     },

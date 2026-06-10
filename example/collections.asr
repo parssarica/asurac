@@ -1,0 +1,35 @@
+pub struct FixedList generic T {
+    pub items: [4]T;
+    pub len: i32;
+    
+    // Iterator state tracking fields
+    pub cursor: i32;
+    pub current_ptr: T*;
+
+    pub fn add(self*, item: T) {
+        if (self->len < 4) {
+            self->items[self->len] = item;
+            self->len = self->len + 1;
+        }
+    }
+
+    // --- Iterator Implementation ---
+
+    pub fn begin(self*) -> FixedList<T>* {
+        self->cursor = 0;
+        self->current_ptr = local new T; // Dummy initialization allocation
+        return self;
+    }
+
+    pub fn next(self*) -> FixedList<T>*? {
+        if (self->cursor >= self->len) {
+            return null; // Signals the end of the foreach loop
+        }
+        
+        // Point to the active item in the array
+        self->current_ptr = &self->items[self->cursor];
+        self->cursor = self->cursor + 1;
+        
+        return self; // Wrap self inside the optional implicit return
+    }
+}

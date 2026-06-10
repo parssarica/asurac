@@ -1,104 +1,79 @@
-const util: mod = import("utils.asr");
+const coll: mod = import("collections.asr");
+const util: mod = import("utils.asr"); // Reusing the math/enum utils from earlier
 
-// A generic struct
 pub struct Container generic T {
     pub id: i32;
     pub payload: T;
     pub data: vec<string>;
 
-    // Generic method on a generic struct
-    // Reuses the struct's 'T' parameter, but can also introduce its own parameters via 'generic'
     pub fn update_payload(self*, new_val: T) {
         self->payload = new_val;
         self->data.push("Payload Updated");
     }
-
-    pub fn log_external(self*, item: U) -> bool generic U: string, i32 {
-        self->data.push("Logged external value");
-        return true;
-    }
-}
-
-fn process_registry(id: i32) -> result<Container<string>*, i32> {
-    if (id < 0) { return 403; }
-    
-    mut c: Container<string>* = new Container<string> { 
-        id: id, 
-        payload: "Initial Payload",
-        data: new vec<string> 
-    };
-    return c;
 }
 
 fn main() -> i32 {
     const STDOUT: i32 = 1;
 
-    // --- 1. GENERICS IN ACTION ---
-    // Instantiating a generic struct
+    // --- 1. CUSTOM ITERATORS IN FOREACH ---
+    mut list: coll.FixedList<i32> = coll.FixedList<i32> {
+        items: [0, 0, 0, 0],
+        len: 0,
+        cursor: 0,
+        current_ptr: null
+    };
+
+    list.add(100);
+    list.add(200);
+    list.add(300);
+
+    // Because FixedList implements begin() and next() matching the signatures,
+    // foreach automatically extracts the target value via 'it->current_ptr'
+    foreach (node: coll.FixedList<i32>* in list) {
+        printfln("Custom Iterator Value: %d", *(node->current_ptr));
+    }
+
+    // --- 2. STANDARD GENERICS & METHODS ---
     mut int_box: Container<i32> = Container<i32> {
         id: 1,
-        payload: 100,
+        payload: 50,
         data: new vec<string>
     };
     defer free int_box.data;
+    int_box.update_payload(150);
 
-    // Calling a generic method
-    int_box.update_payload(200);
-
-    // Calling a method that has its own generic constraints
-    if (int_box.log_external("Debug string")) {
-        println("Logged successfully.");
-    }
-
-    // Calling a global generic function
-    const top_score: f32 = util.max(88.5, 92.3);
-
-    // --- 2. LOOPS ---
+    // --- 3. STANDARD LOOPS ---
     mut counter: i32 = 0;
-    while (counter < 2) {
+    while (counter < 1) {
         counter++;
     }
 
-    const numbers: [3]i32 = [10, 20, 30];
-    foreach (n: i32 in numbers) {
-        printfln("Foreach item: %d", n);
-    }
+    for (mut i: i32 = 0; i < 2; i++;) {}
 
-    for (mut i: i32 = 0; i < 3; i++;) {}
+    // --- 4. MEMORY MANAGEMENT & POINTERS ---
+    mut heap_ptr: i32* = new 999;
+    const value_copy: i32 = *heap_ptr;
+    defer free heap_ptr;
 
-    // --- 3. MEMORY MANAGEMENT & METHODS ---
-    mut box: Container<string>* = !process_registry(101); 
-    
-    mut owner: Container<string>* = move box; 
-    defer {
-        free owner->data; 
-        free owner;       
-    }
+    const stack_point: util.Point* = local new util.Point { x: 10, y: 20 };
 
-    mut temp_point: util.Point* = local new util.Point { x: 5, y: 10 };
-    temp_point->shift_x(10); 
-
-    // --- 4. SAFETY, BRANCHING & ENUM METHODS ---
+    // --- 5. SAFETY & BRANCHING ---
     const state_opt: util.State? = util.get_initial_state(true);
     const current_state: util.State = attempt state_opt {
         value(s) => s,
         null     => { yield util.State.OFF; }
     };
 
-    // Calling a generic method on an Enum value instance
-    const checked_val: f32 = current_state.process_value(55.5);
+    const unwrapped_val: string = int_box.data.get(0) value or default "Log Empty";
+    const secure_val: string = int_box.data.get(0) value or panic "Fatal error!";
 
-    const forced: string = owner->data.get(0) value or panic "Critical OOB";
-    const fallback: string = owner->data.get(99) value or default "None";
+    const is_valid: bool = if (int_box.id > 0) { true } else { false };
 
-    const is_valid: bool = if (owner->id > 100) { true } else { false };
+    // --- 6. OPERATORS & SYSCALLS ---
+    const p1: util.Point = util.Point { x: 2, y: 4 };
+    const p2: util.Point = util.Point { x: 1, y: 1 };
+    const p3: util.Point = p1 + p2;
 
-    // --- 5. OPERATORS & SYSCALLS ---
-    const p1: util.Point = util.Point { x: 1, y: 1 };
-    const p2: util.Point = util.Point { x: 2, y: 2 };
-    const p3: util.Point = p1 + p2; 
-
-    syscall(1, STDOUT, "Asura Core with Generics Finalized.\n", 36);
-
+    syscall(1, STDOUT, "Asura Iterator Architecture Active.\n", 36);
     return 0;
 }
