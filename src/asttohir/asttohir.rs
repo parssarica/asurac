@@ -1,12 +1,9 @@
 use crate::common::Either;
-use crate::parser::parser::Node;
+use crate::parser::parser::{Expr, Node, Stmt, Type};
 use crate::symtablegen::symtablegen::{Scope, ScopeId, Symbol, SymbolKind};
 use crate::CodePlace;
 use std::borrow::Cow;
 use typed_arena::Arena;
-
-type HirNodeOutput<'hir, 'src> =
-    Result<Vec<HirNode<'hir, 'src>>, Vec<(AstToHirLoweringError, CodePlace)>>;
 
 #[derive(PartialEq, Debug, Clone)]
 pub enum HirNode<'hir, 'src> {
@@ -210,13 +207,245 @@ pub enum MatchType<'hir, 'src> {
     AnyMatch(CodePlace),
 }
 
-#[derive(PartialEq, Debug)]
+#[derive(PartialEq, Debug, Clone, Copy)]
 pub enum AstToHirLoweringError {}
 
+fn lower_type<'ast, 'hir, 'src>(
+    arena: &'hir Arena<HirNode<'hir, 'src>>,
+    ty: &Type<'ast, 'src>,
+    symtable: &[Scope<'ast, 'src>],
+) -> Result<HirType<'hir, 'src>, Vec<(AstToHirLoweringError, CodePlace)>> {
+    let mut errs: Vec<(AstToHirLoweringError, CodePlace)> = Vec::new();
+    let hirtype = match ty {
+        Type::Normal { name, pos } => HirType::Normal {
+            name: name,
+            pos: *pos,
+        },
+        Type::Generic {
+            genericname,
+            generictype,
+            pos,
+        } => HirType::Generic {
+            genericname: genericname,
+            generictype: {
+                generictype
+                    .iter()
+                    .map(|x| {
+                        let lowered = lower_type(arena, &*x, symtable);
+                        if lowered.is_err() {
+                            errs.extend(lowered.as_ref().unwrap_err().iter().copied());
+                            None
+                        } else {
+                            Some(Box::new(lowered.unwrap()))
+                        }
+                    })
+                    .filter(|x| x.is_some())
+                    .map(|x| x.unwrap())
+                    .collect()
+            },
+            pos: *pos,
+        },
+        Type::Tuple { ty: tys, pos } => HirType::Tuple {
+            ty: tys
+                .iter()
+                .map(|x| {
+                    let lowered = lower_type(arena, &*x, symtable);
+                    if lowered.is_err() {
+                        errs.extend(lowered.as_ref().unwrap_err().iter().copied());
+                        None
+                    } else {
+                        Some(Box::new(lowered.unwrap()))
+                    }
+                })
+                .filter(|x| x.is_some())
+                .map(|x| x.unwrap())
+                .collect(),
+            pos: *pos,
+        },
+        Type::Array { size, arrtype, pos } => HirType::Array {
+            size: {
+                if let Some(s) = size {
+                    Some(lowertohir(arena, s, symtable)?)
+                } else {
+                    None
+                }
+            },
+            arrtype: {
+                let lowered = lower_type(arena, arrtype, symtable);
+                if lowered.is_ok() {
+                    Box::new(lowered.unwrap())
+                } else {
+                    errs.extend(lowered.as_ref().unwrap_err().iter().copied());
+                    return Err(errs);
+                }
+            },
+            pos: *pos,
+        },
+        Type::Slice { slicetype, pos } => HirType::Slice {
+            slicetype: Box::new(lower_type(arena, slicetype, symtable)?),
+            pos: *pos,
+        },
+        Type::Pointer { ty: pointedty, pos } => HirType::Pointer {
+            ty: Box::new(lower_type(arena, pointedty, symtable)?),
+            pos: *pos,
+        },
+        Type::Module {
+            modtype,
+            modfield,
+            pos,
+        } => HirType::Module {
+            modtype: Box::new(lower_type(arena, modtype, symtable)?),
+            modfield: modfield,
+            pos: *pos,
+        },
+        Type::Optional {
+            ty: optionalty,
+            pos,
+        } => HirType::Optional {
+            ty: Box::new(lower_type(arena, optionalty, symtable)?),
+            pos: *pos,
+        },
+        Type::Unit(pos) => HirType::Unit(*pos),
+    };
+
+    if errs.len() == 0 {
+        Ok(hirtype)
+    } else {
+        Err(errs)
+    }
+}
+
+fn lowertohir<'ast, 'hir, 'src>(
+    arena: &'hir Arena<HirNode<'hir, 'src>>,
+    astnode: &'ast Node<'ast, 'src>,
+    symtable: &[Scope<'ast, 'src>],
+) -> Result<&'hir HirNode<'hir, 'src>, Vec<(AstToHirLoweringError, CodePlace)>> {
+    Ok(match astnode {
+        Node::Expr(Expr::Number { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Number(*expr),
+            pos: *pos,
+        }),
+        Node::Stmt(Stmt::Const {
+            name,
+            vartype,
+            value,
+            ispublic,
+            pos,
+        }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Const {
+                name: name,
+                vartype: lower_type(arena, vartype, symtable)?,
+                value: {
+                    if let Some(s) = value {
+                        Some(lowertohir(arena, s, symtable)?)
+                    } else {
+                        None
+                    }
+                },
+                ispublic: *ispublic,
+            },
+            pos: *pos,
+        }),
+        _ => todo!(),
+    })
+}
+
 pub fn asttohir<'ast, 'hir, 'src>(
-    arena: &Arena<HirNode<'hir, 'src>>,
+    arena: &'hir Arena<HirNode<'hir, 'src>>,
     asts: &[&'ast Node<'ast, 'src>],
     symtable: &[Scope<'ast, 'src>],
-) -> HirNodeOutput<'hir, 'src> {
-    Ok(Vec::new())
+) -> Result<Vec<&'hir HirNode<'hir, 'src>>, Vec<(AstToHirLoweringError, CodePlace)>> {
+    let mut hirs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
+
+    for ast in asts {
+        hirs.push(lowertohir(arena, ast, symtable)?);
+    }
+
+    Ok(hirs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lexer::lexer::lexer;
+    use crate::parser::parser::parse;
+    use crate::symtablegen::symtablegen::gensymtable;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn type_lowering_test1() {
+        let arena = Arena::new();
+        let lowered = lower_type(
+            &arena,
+            &Type::Normal {
+                name: "i32",
+                pos: CodePlace::new(1, 1),
+            },
+            &[],
+        );
+        assert_eq!(
+            lowered.unwrap(),
+            HirType::Normal {
+                name: "i32",
+                pos: CodePlace::new(1, 1)
+            }
+        );
+    }
+
+    #[test]
+    fn type_lowering_test2() {
+        let arena = Arena::new();
+        let lowered = lower_type(
+            &arena,
+            &Type::Generic {
+                genericname: "vec",
+                generictype: vec![Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 5),
+                })],
+                pos: CodePlace::new(1, 1),
+            },
+            &[],
+        );
+        assert_eq!(
+            lowered.unwrap(),
+            HirType::Generic {
+                genericname: "vec",
+                generictype: vec![Box::new(HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 5)
+                })],
+                pos: CodePlace::new(1, 1)
+            }
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test1() {
+        let tokens = lexer(b"const x: i32 = 5;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Const {
+                    name: "x",
+                    vartype: HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 10),
+                    },
+                    value: Some(hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(5),
+                        pos: CodePlace::new(1, 16),
+                    })),
+                    ispublic: false,
+                },
+                pos: CodePlace::new(1, 1),
+            })],
+        );
+    }
 }
