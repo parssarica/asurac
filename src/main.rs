@@ -85,7 +85,14 @@ fn main() {
                     println!("Enum declaration found at line {}.", e.1.line)
                 }
             },
-            compiler::CompileError::AstToHirLowering(_) => (),
+            compiler::CompileError::AstToHirLowering(e) => match e.0 {
+                asttohir::asttohir::AstToHirLoweringError::SymbolNotFound(s) => {
+                    println!(
+                        "Undeclared symbol {}'s usage found at line {}.",
+                        s, e.1.line
+                    );
+                }
+            },
         });
         std::process::exit(1);
     }
