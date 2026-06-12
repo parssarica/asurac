@@ -5,14 +5,14 @@ use crate::symtablegen::symtablegen::{gensymtable, SymbolTableError};
 use crate::CodePlace;
 use typed_arena::Arena;
 
-pub enum CompileError {
+pub enum CompileError<'src> {
     Lexer((LexerError, CodePlace)),
     Parser((ParserError, CodePlace)),
     SymbolTable((SymbolTableError, CodePlace)),
-    AstToHirLowering((AstToHirLoweringError, CodePlace)),
+    AstToHirLowering((AstToHirLoweringError<'src>, CodePlace)),
 }
 
-pub fn compile(file: &[u8]) -> Result<(), Vec<CompileError>> {
+pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
     let tokens = match lexer(file) {
         Ok(n) => n,
         Err(x) => return Err(x.into_iter().map(|e| CompileError::Lexer(e)).collect()),

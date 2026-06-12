@@ -6,201 +6,201 @@ use std::borrow::Cow;
 use typed_arena::Arena;
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum HirNode<'hir, 'src> {
+pub enum HirNode<'ast, 'hir, 'src> {
     Expr {
-        expr: HirExpr<'hir, 'src>,
+        expr: HirExpr<'ast, 'hir, 'src>,
         pos: CodePlace,
     },
     Stmt {
-        stmt: HirStmt<'hir, 'src>,
+        stmt: HirStmt<'ast, 'hir, 'src>,
         pos: CodePlace,
     },
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum HirStmt<'hir, 'src> {
-    ExprStmt(&'hir HirNode<'hir, 'src>),
+pub enum HirStmt<'ast, 'hir, 'src> {
+    ExprStmt(&'hir HirNode<'ast, 'hir, 'src>),
     Const {
         name: &'src str,
-        vartype: HirType<'hir, 'src>,
-        value: Option<&'hir HirNode<'hir, 'src>>,
+        vartype: HirType<'ast, 'hir, 'src>,
+        value: Option<&'hir HirNode<'ast, 'hir, 'src>>,
         ispublic: bool,
     },
     Mut {
         name: &'src str,
-        vartype: HirType<'hir, 'src>,
-        value: Option<&'hir HirNode<'hir, 'src>>,
+        vartype: HirType<'ast, 'hir, 'src>,
+        value: Option<&'hir HirNode<'ast, 'hir, 'src>>,
         ispublic: bool,
     },
     While {
-        cond: &'hir HirNode<'hir, 'src>,
-        body: &'hir HirNode<'hir, 'src>,
+        cond: &'hir HirNode<'ast, 'hir, 'src>,
+        body: &'hir HirNode<'ast, 'hir, 'src>,
     },
     Foreach {
         variable: &'src str,
-        vartype: &'hir HirType<'hir, 'src>,
-        iter: &'hir HirNode<'hir, 'src>,
-        body: &'hir HirNode<'hir, 'src>,
+        vartype: &'hir HirType<'ast, 'hir, 'src>,
+        iter: &'hir HirNode<'ast, 'hir, 'src>,
+        body: &'hir HirNode<'ast, 'hir, 'src>,
     },
     FunctionDefinition {
         name: &'src str,
-        arguments: Vec<(&'src str, HirType<'hir, 'src>)>,
-        returntype: Option<HirType<'hir, 'src>>,
-        body: &'hir HirNode<'hir, 'src>,
+        arguments: Vec<(&'src str, HirType<'ast, 'hir, 'src>)>,
+        returntype: Option<HirType<'ast, 'hir, 'src>>,
+        body: &'hir HirNode<'ast, 'hir, 'src>,
         ispublic: bool,
-        generics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)>,
+        generics: Vec<(&'src str, Vec<HirType<'ast, 'hir, 'src>>)>,
     },
     Struct {
         name: &'src str,
-        fields: Vec<(&'src str, HirType<'hir, 'src>, bool)>,
-        methods: Vec<&'hir HirNode<'hir, 'src>>,
-        overloads: Vec<&'hir HirNode<'hir, 'src>>,
+        fields: Vec<(&'src str, HirType<'ast, 'hir, 'src>, bool)>,
+        methods: Vec<&'hir HirNode<'ast, 'hir, 'src>>,
+        overloads: Vec<&'hir HirNode<'ast, 'hir, 'src>>,
         ispublic: bool,
-        generics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)>,
+        generics: Vec<(&'src str, Vec<HirType<'ast, 'hir, 'src>>)>,
     },
-    Defer(&'hir HirNode<'hir, 'src>),
+    Defer(&'hir HirNode<'ast, 'hir, 'src>),
     Enum {
         enumname: &'src str,
-        enumtype: HirType<'hir, 'src>,
-        fields: Vec<(&'src str, Option<&'hir HirNode<'hir, 'src>>)>,
-        methods: Vec<&'hir HirNode<'hir, 'src>>,
-        overloads: Vec<&'hir HirNode<'hir, 'src>>,
+        enumtype: HirType<'ast, 'hir, 'src>,
+        fields: Vec<(&'src str, Option<&'hir HirNode<'ast, 'hir, 'src>>)>,
+        methods: Vec<&'hir HirNode<'ast, 'hir, 'src>>,
+        overloads: Vec<&'hir HirNode<'ast, 'hir, 'src>>,
         ispublic: bool,
     },
     Overload {
         op: &'src str,
-        selfarg: HirType<'hir, 'src>,
+        selfarg: HirType<'ast, 'hir, 'src>,
         othername: &'src str,
-        othertype: HirType<'hir, 'src>,
-        returntype: HirType<'hir, 'src>,
-        block: &'hir HirNode<'hir, 'src>,
+        othertype: HirType<'ast, 'hir, 'src>,
+        returntype: HirType<'ast, 'hir, 'src>,
+        block: &'hir HirNode<'ast, 'hir, 'src>,
         ispublic: bool,
     },
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum HirExpr<'hir, 'src> {
+pub enum HirExpr<'ast, 'hir, 'src> {
     Number(u64),
     FloatingPoint(f64),
     StrLiteral(Cow<'src, [u8]>),
     Boolean(bool),
     CharLiteral(u8),
-    Variable(&'hir Symbol<'hir, 'src>),
-    Tuple(Vec<&'hir HirNode<'hir, 'src>>),
+    Variable(&'ast Symbol<'hir, 'src>),
+    Tuple(Vec<&'hir HirNode<'ast, 'hir, 'src>>),
     Binary {
         op: Cow<'src, str>,
-        left: &'hir HirNode<'hir, 'src>,
-        right: &'hir HirNode<'hir, 'src>,
+        left: &'hir HirNode<'ast, 'hir, 'src>,
+        right: &'hir HirNode<'ast, 'hir, 'src>,
     },
     Unary {
         op: Cow<'src, str>,
-        expr: &'hir HirNode<'hir, 'src>,
+        expr: &'hir HirNode<'ast, 'hir, 'src>,
     },
     If {
-        condition: &'hir HirNode<'hir, 'src>,
-        then: &'hir HirNode<'hir, 'src>,
-        elsebranch: Option<&'hir HirNode<'hir, 'src>>,
+        condition: &'hir HirNode<'ast, 'hir, 'src>,
+        then: &'hir HirNode<'ast, 'hir, 'src>,
+        elsebranch: Option<&'hir HirNode<'ast, 'hir, 'src>>,
     },
-    Block(Vec<&'hir HirNode<'hir, 'src>>),
+    Block(Vec<&'hir HirNode<'ast, 'hir, 'src>>),
     Call {
-        func: &'hir HirNode<'hir, 'src>,
-        args: Vec<&'hir HirNode<'hir, 'src>>,
+        func: &'hir HirNode<'ast, 'hir, 'src>,
+        args: Vec<&'hir HirNode<'ast, 'hir, 'src>>,
     },
     New {
         islocal: bool,
-        ty: Either<HirType<'hir, 'src>, &'hir HirNode<'hir, 'src>>,
+        ty: Either<HirType<'ast, 'hir, 'src>, &'hir HirNode<'ast, 'hir, 'src>>,
     },
     StructObj {
         structobj: &'hir Symbol<'hir, 'src>,
-        fields: Vec<(&'src str, &'hir Node<'hir, 'src>)>,
+        fields: Vec<(&'src str, &'hir HirNode<'ast, 'hir, 'src>)>,
     },
     Member {
-        obj: &'hir Node<'hir, 'src>,
+        obj: &'hir HirNode<'ast, 'hir, 'src>,
         field: &'src str,
         dereferencing: bool,
     },
-    IncrementPrefix(&'hir HirNode<'hir, 'src>),
-    IncrementPostfix(&'hir HirNode<'hir, 'src>),
-    DecrementPrefix(&'hir HirNode<'hir, 'src>),
-    DecrementPostfix(&'hir HirNode<'hir, 'src>),
-    Array(&'hir HirNode<'hir, 'src>),
-    Move(&'hir HirNode<'hir, 'src>),
+    IncrementPrefix(&'hir HirNode<'ast, 'hir, 'src>),
+    IncrementPostfix(&'hir HirNode<'ast, 'hir, 'src>),
+    DecrementPrefix(&'hir HirNode<'ast, 'hir, 'src>),
+    DecrementPostfix(&'hir HirNode<'ast, 'hir, 'src>),
+    Array(&'hir HirNode<'ast, 'hir, 'src>),
+    Move(&'hir HirNode<'ast, 'hir, 'src>),
     Index {
-        obj: &'hir HirNode<'hir, 'src>,
-        index: &'hir HirNode<'hir, 'src>,
+        obj: &'hir HirNode<'ast, 'hir, 'src>,
+        index: &'hir HirNode<'ast, 'hir, 'src>,
     },
-    Dereference(&'hir HirNode<'hir, 'src>),
+    Dereference(&'hir HirNode<'ast, 'hir, 'src>),
     Attempt {
-        value: &'hir HirNode<'hir, 'src>,
+        value: &'hir HirNode<'ast, 'hir, 'src>,
         valuename: Option<&'hir Symbol<'hir, 'src>>,
-        valueexpr: &'hir HirNode<'hir, 'src>,
+        valueexpr: &'hir HirNode<'ast, 'hir, 'src>,
         isnull: bool,
         failname: Option<&'hir Symbol<'hir, 'src>>,
-        nullfailexpr: &'hir HirNode<'hir, 'src>,
+        nullfailexpr: &'hir HirNode<'ast, 'hir, 'src>,
     },
-    Default(&'hir HirNode<'hir, 'src>),
-    Return(&'hir HirNode<'hir, 'src>),
-    Panic(&'hir HirNode<'hir, 'src>),
-    Match(&'hir HirNode<'hir, 'src>),
-    Free(&'hir HirNode<'hir, 'src>),
-    Yield(&'hir HirNode<'hir, 'src>),
+    Default(&'hir HirNode<'ast, 'hir, 'src>),
+    Return(&'hir HirNode<'ast, 'hir, 'src>),
+    Panic(&'hir HirNode<'ast, 'hir, 'src>),
+    Match(&'hir HirNode<'ast, 'hir, 'src>),
+    Free(&'hir HirNode<'ast, 'hir, 'src>),
+    Yield(&'hir HirNode<'ast, 'hir, 'src>),
     Continue,
     Break,
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum HirType<'hir, 'src> {
+pub enum HirType<'ast, 'hir, 'src> {
     Normal {
         name: &'src str,
         pos: CodePlace,
     },
     Generic {
         genericname: &'src str,
-        generictype: Vec<Box<HirType<'hir, 'src>>>,
+        generictype: Vec<Box<HirType<'ast, 'hir, 'src>>>,
         pos: CodePlace,
     },
     Tuple {
-        ty: Vec<Box<HirType<'hir, 'src>>>,
+        ty: Vec<Box<HirType<'ast, 'hir, 'src>>>,
         pos: CodePlace,
     },
     Array {
-        size: Option<&'hir HirNode<'hir, 'src>>,
-        arrtype: Box<HirType<'hir, 'src>>,
+        size: Option<&'hir HirNode<'ast, 'hir, 'src>>,
+        arrtype: Box<HirType<'ast, 'hir, 'src>>,
         pos: CodePlace,
     },
     Slice {
-        slicetype: Box<HirType<'hir, 'src>>,
+        slicetype: Box<HirType<'ast, 'hir, 'src>>,
         pos: CodePlace,
     },
     Pointer {
-        ty: Box<HirType<'hir, 'src>>,
+        ty: Box<HirType<'ast, 'hir, 'src>>,
         pos: CodePlace,
     },
     Module {
-        modtype: Box<HirType<'hir, 'src>>,
+        modtype: Box<HirType<'ast, 'hir, 'src>>,
         modfield: &'src str,
         pos: CodePlace,
     },
     Optional {
-        ty: Box<HirType<'hir, 'src>>,
+        ty: Box<HirType<'ast, 'hir, 'src>>,
         pos: CodePlace,
     },
     Unit(CodePlace),
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum MatchType<'hir, 'src> {
+pub enum MatchType<'ast, 'hir, 'src> {
     SingleMatch {
-        matched: &'hir HirNode<'hir, 'src>,
+        matched: &'hir HirNode<'ast, 'hir, 'src>,
         pos: CodePlace,
     },
     MultipleMatch {
-        matched: Vec<Box<MatchType<'hir, 'src>>>,
+        matched: Vec<Box<MatchType<'ast, 'hir, 'src>>>,
         pos: CodePlace,
     },
     RangeMatch {
-        begin: Option<&'hir HirNode<'hir, 'src>>,
-        end: Option<&'hir HirNode<'hir, 'src>>,
+        begin: Option<&'hir HirNode<'ast, 'hir, 'src>>,
+        end: Option<&'hir HirNode<'ast, 'hir, 'src>>,
         inclusive: bool,
         pos: CodePlace,
     },
@@ -208,13 +208,15 @@ pub enum MatchType<'hir, 'src> {
 }
 
 #[derive(PartialEq, Debug, Clone, Copy)]
-pub enum AstToHirLoweringError {}
+pub enum AstToHirLoweringError<'src> {
+    SymbolNotFound(&'src str),
+}
 
 fn lower_type<'ast, 'hir, 'src>(
-    arena: &'hir Arena<HirNode<'hir, 'src>>,
+    arena: &'hir Arena<HirNode<'ast, 'hir, 'src>>,
     ty: &Type<'ast, 'src>,
-    symtable: &[Scope<'ast, 'src>],
-) -> Result<HirType<'hir, 'src>, Vec<(AstToHirLoweringError, CodePlace)>> {
+    symtable: &'ast [Scope<'ast, 'src>],
+) -> Result<HirType<'ast, 'hir, 'src>, Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
     let mut errs: Vec<(AstToHirLoweringError, CodePlace)> = Vec::new();
     let hirtype = match ty {
         Type::Normal { name, pos } => HirType::Normal {
@@ -265,7 +267,7 @@ fn lower_type<'ast, 'hir, 'src>(
         Type::Array { size, arrtype, pos } => HirType::Array {
             size: {
                 if let Some(s) = size {
-                    Some(lowertohir(arena, s, symtable)?)
+                    Some(lowertohir(arena, s, symtable, 0)?)
                 } else {
                     None
                 }
@@ -316,15 +318,44 @@ fn lower_type<'ast, 'hir, 'src>(
 }
 
 fn lowertohir<'ast, 'hir, 'src>(
-    arena: &'hir Arena<HirNode<'hir, 'src>>,
+    arena: &'hir Arena<HirNode<'ast, 'hir, 'src>>,
     astnode: &'ast Node<'ast, 'src>,
-    symtable: &[Scope<'ast, 'src>],
-) -> Result<&'hir HirNode<'hir, 'src>, Vec<(AstToHirLoweringError, CodePlace)>> {
+    symtable: &'ast [Scope<'ast, 'src>],
+    level: usize,
+) -> Result<&'hir HirNode<'ast, 'hir, 'src>, Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
     Ok(match astnode {
         Node::Expr(Expr::Number { expr, pos }) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Number(*expr),
             pos: *pos,
         }),
+        Node::Expr(Expr::Ident { expr, pos }) => {
+            let mut searchlevel = level;
+            let mut symbol: Option<&Symbol<'ast, 'src>> = None;
+            loop {
+                symbol = symtable[searchlevel]
+                    .symbols
+                    .iter()
+                    .find(|&x| &x.name == expr);
+                if symbol.is_some() {
+                    break;
+                }
+
+                if searchlevel != 0 {
+                    searchlevel -= 1;
+                } else {
+                    break;
+                }
+            }
+
+            if symbol.is_none() {
+                return Err(vec![(AstToHirLoweringError::SymbolNotFound(expr), *pos)]);
+            }
+
+            arena.alloc(HirNode::Expr {
+                expr: HirExpr::Variable(symbol.unwrap()),
+                pos: *pos,
+            })
+        }
         Node::Stmt(Stmt::Const {
             name,
             vartype,
@@ -337,7 +368,7 @@ fn lowertohir<'ast, 'hir, 'src>(
                 vartype: lower_type(arena, vartype, symtable)?,
                 value: {
                     if let Some(s) = value {
-                        Some(lowertohir(arena, s, symtable)?)
+                        Some(lowertohir(arena, s, symtable, level)?)
                     } else {
                         None
                     }
@@ -351,14 +382,14 @@ fn lowertohir<'ast, 'hir, 'src>(
 }
 
 pub fn asttohir<'ast, 'hir, 'src>(
-    arena: &'hir Arena<HirNode<'hir, 'src>>,
+    arena: &'hir Arena<HirNode<'ast, 'hir, 'src>>,
     asts: &[&'ast Node<'ast, 'src>],
-    symtable: &[Scope<'ast, 'src>],
-) -> Result<Vec<&'hir HirNode<'hir, 'src>>, Vec<(AstToHirLoweringError, CodePlace)>> {
-    let mut hirs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
+    symtable: &'ast [Scope<'ast, 'src>],
+) -> Result<Vec<&'hir HirNode<'ast, 'hir, 'src>>, Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
+    let mut hirs: Vec<&'hir HirNode<'ast, 'hir, 'src>> = Vec::new();
 
     for ast in asts {
-        hirs.push(lowertohir(arena, ast, symtable)?);
+        hirs.push(lowertohir(arena, ast, symtable, 0)?);
     }
 
     Ok(hirs)
@@ -446,6 +477,52 @@ mod tests {
                 },
                 pos: CodePlace::new(1, 1),
             })],
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test2() {
+        let tokens = lexer(b"const x: i32 = 5; const y: i32 = x;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![
+                hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::Const {
+                        name: "x",
+                        vartype: HirType::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 10),
+                        },
+                        value: Some(hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(5),
+                            pos: CodePlace::new(1, 16),
+                        })),
+                        ispublic: false,
+                    },
+                    pos: CodePlace::new(1, 1),
+                }),
+                hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::Const {
+                        name: "y",
+                        vartype: HirType::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 28),
+                        },
+                        value: Some(hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Variable(&(symtable[0].symbols[0])),
+                            pos: CodePlace::new(1, 34),
+                        })),
+                        ispublic: false,
+                    },
+                    pos: CodePlace::new(1, 19),
+                })
+            ],
         );
     }
 }

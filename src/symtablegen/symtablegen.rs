@@ -3,25 +3,25 @@ use crate::CodePlace;
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct ScopeId<'a, 'src> {
-    parent: Option<&'a Node<'a, 'src>>,
-    owner: Option<&'a Node<'a, 'src>>,
-    scopenum: usize,
-    isglobal: bool,
+    pub parent: Option<&'a Node<'a, 'src>>,
+    pub owner: Option<&'a Node<'a, 'src>>,
+    pub scopenum: usize,
+    pub isglobal: bool,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Symbol<'a, 'src> {
-    kind: SymbolKind,
-    ast: &'a Node<'a, 'src>,
-    id: usize,
-    name: &'src str,
-    scopeid: ScopeId<'a, 'src>,
+    pub kind: SymbolKind,
+    pub ast: &'a Node<'a, 'src>,
+    pub id: usize,
+    pub name: &'src str,
+    pub scopeid: ScopeId<'a, 'src>,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Scope<'a, 'src> {
-    scopeid: ScopeId<'a, 'src>,
-    symbols: Vec<Symbol<'a, 'src>>,
+    pub scopeid: ScopeId<'a, 'src>,
+    pub symbols: Vec<Symbol<'a, 'src>>,
 }
 
 #[derive(Debug, PartialEq)]
