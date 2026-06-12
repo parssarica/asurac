@@ -458,6 +458,50 @@ fn lowertohir<'ast, 'hir, 'src>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::FunctionDefinition {
+            name,
+            arguments,
+            returntype,
+            body,
+            ispublic,
+            generics,
+            pos,
+        }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::FunctionDefinition {
+                name: name,
+                arguments: {
+                    let mut hirarguments: Vec<(&'src str, HirType<'ast, 'hir, 'src>)> = Vec::new();
+                    for argument in arguments {
+                        hirarguments.push((argument.0, lower_type(arena, &argument.1, symtable)?));
+                    }
+
+                    hirarguments
+                },
+                returntype: {
+                    if let Some(s) = returntype {
+                        Some(lower_type(arena, s, symtable)?)
+                    } else {
+                        None
+                    }
+                },
+                body: lowertohir(arena, body, symtable, level)?,
+                ispublic: *ispublic,
+                generics: {
+                    let mut hirgenerics: Vec<(&'src str, Vec<HirType<'ast, 'hir, 'src>>)> =
+                        Vec::new();
+                    for generic in generics {
+                        let mut generictypes: Vec<HirType<'ast, 'hir, 'src>> = Vec::new();
+                        for generictype in &(generic.1) {
+                            generictypes.push(lower_type(arena, generictype, symtable)?);
+                        }
+                        hirgenerics.push((generic.0, generictypes));
+                    }
+
+                    hirgenerics
+                },
+            },
+            pos: *pos,
+        }),
         _ => todo!(),
     })
 }
@@ -823,6 +867,43 @@ mod tests {
                     pos: CodePlace::new(1, 2),
                 })),
                 pos: CodePlace::new(1, 1),
+            })]
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test8() {
+        let tokens = lexer(b"pub fn x(a: T) -> i32 generic T {}").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::FunctionDefinition {
+                    name: "x",
+                    arguments: vec![(
+                        "a",
+                        HirType::Normal {
+                            name: "T",
+                            pos: CodePlace::new(1, 13),
+                        }
+                    )],
+                    returntype: Some(HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 19),
+                    }),
+                    body: hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Block(Vec::new()),
+                        pos: CodePlace::new(1, 34),
+                    }),
+                    ispublic: true,
+                    generics: vec![("T", Vec::new()),],
+                },
+                pos: CodePlace::new(1, 5),
             })]
         );
     }
