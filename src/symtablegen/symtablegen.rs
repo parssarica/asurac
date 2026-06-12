@@ -4,7 +4,7 @@ use crate::CodePlace;
 #[derive(Debug, PartialEq, Clone)]
 pub struct ScopeId<'a, 'src> {
     parent: Option<&'a Node<'a, 'src>>,
-    owner: &'a Node<'a, 'src>,
+    owner: Option<&'a Node<'a, 'src>>,
     scopenum: usize,
     isglobal: bool,
 }
@@ -108,9 +108,10 @@ pub fn gensymtable<'a, 'src>(
     asts: &[&'a Node<'a, 'src>],
 ) -> Result<Vec<Scope<'a, 'src>>, Vec<(SymbolTableError, CodePlace)>> {
     let mut symboltable: Vec<Scope<'a, 'src>> = Vec::new();
-    let mut scopenum = 0;
-    let mut globid = 0;
+    let mut scopenum = 1;
     let mut errs: Vec<(SymbolTableError, CodePlace)> = Vec::new();
+    let mut globalscopesyms: Vec<Symbol<'a, 'src>> = Vec::new();
+    let mut globid = 0;
 
     for ast in asts {
         ast.travel(
@@ -118,7 +119,7 @@ pub fn gensymtable<'a, 'src>(
                 Node::Expr(Expr::Block { expr, .. }) => {
                     let scopeid = ScopeId {
                         parent: parent,
-                        owner: n,
+                        owner: Some(n),
                         scopenum: scopenum,
                         isglobal: false,
                     };
@@ -148,23 +149,14 @@ pub fn gensymtable<'a, 'src>(
                     true,
                     ScopeId {
                         parent: None,
-                        owner: n,
-                        scopenum: scopenum,
+                        owner: None,
+                        scopenum: globid,
                         isglobal: true,
                     },
                 ) {
                     Some(Ok(sym)) => {
-                        symboltable.push(Scope {
-                            scopeid: ScopeId {
-                                parent: None,
-                                owner: n,
-                                scopenum: scopenum,
-                                isglobal: true,
-                            },
-                            symbols: vec![sym],
-                        });
                         globid += 1;
-                        scopenum += 1;
+                        globalscopesyms.push(sym);
                     }
                     Some(Err(e)) => errs.push(e),
                     _ => (),
@@ -176,6 +168,19 @@ pub fn gensymtable<'a, 'src>(
             0,
         );
     }
+
+    symboltable.insert(
+        0,
+        Scope {
+            scopeid: ScopeId {
+                parent: None,
+                owner: None,
+                scopenum: 0,
+                isglobal: true,
+            },
+            symbols: globalscopesyms,
+        },
+    );
 
     if errs.len() != 0 {
         Err(errs)
@@ -200,7 +205,7 @@ mod tests {
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
             parent: None,
-            owner: asts[0],
+            owner: None,
             scopenum: 0,
             isglobal: true,
         };
@@ -228,7 +233,7 @@ mod tests {
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
             parent: None,
-            owner: asts[0],
+            owner: None,
             scopenum: 0,
             isglobal: true,
         };
@@ -256,14 +261,14 @@ mod tests {
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
             parent: None,
-            owner: asts[0],
+            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
             parent: Some(asts[0]),
             owner: match asts[0] {
-                Node::Stmt(Stmt::FunctionDefinition { body, .. }) => body,
+                Node::Stmt(Stmt::FunctionDefinition { body, .. }) => Some(body),
                 _ => unreachable!(),
             },
             scopenum: 1,
@@ -284,7 +289,7 @@ mod tests {
                     }],
                 },
                 Scope {
-                    scopeid: scopeid2.clone(),
+                    scopeid: scopeid2,
                     symbols: Vec::new(),
                 }
             ],
@@ -299,7 +304,7 @@ mod tests {
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
             parent: None,
-            owner: asts[0],
+            owner: None,
             scopenum: 0,
             isglobal: true,
         };
@@ -327,7 +332,7 @@ mod tests {
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
             parent: None,
-            owner: asts[0],
+            owner: None,
             scopenum: 0,
             isglobal: true,
         };
@@ -355,7 +360,7 @@ mod tests {
         let symtable = gensymtable(&asts);
         let scopeid1 = ScopeId {
             parent: None,
-            owner: asts[0],
+            owner: None,
             scopenum: 0,
             isglobal: true,
         };
@@ -368,7 +373,7 @@ mod tests {
                 Node::Stmt(Stmt::ExprStmt {
                     stmt: Node::Expr(Expr::If { then, .. }),
                     ..
-                }) => then,
+                }) => Some(then),
                 _ => unreachable!(),
             },
             scopenum: 1,
@@ -383,7 +388,7 @@ mod tests {
                 Node::Stmt(Stmt::ExprStmt {
                     stmt: Node::Expr(Expr::If { elsebranch, .. }),
                     ..
-                }) => elsebranch.unwrap(),
+                }) => Some(elsebranch.unwrap()),
                 _ => unreachable!(),
             },
             scopenum: 2,
