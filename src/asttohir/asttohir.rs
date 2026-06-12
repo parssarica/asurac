@@ -370,7 +370,7 @@ fn lowertohir<'ast, 'hir, 'src>(
             "=" => arena.alloc(HirNode::Expr {
                 expr: HirExpr::Assign {
                     lhs: lowertohir(arena, left, symtable, level)?,
-                    rhs: lowertohir(arena, left, symtable, level)?,
+                    rhs: lowertohir(arena, right, symtable, level)?,
                 },
                 pos: *pos,
             }),
@@ -400,6 +400,18 @@ fn lowertohir<'ast, 'hir, 'src>(
                 pos: *pos,
             }),
         },
+        Node::Expr(Expr::Block { expr, pos }) => {
+            let mut nodes: Vec<&'hir HirNode<'ast, 'hir, 'src>> = Vec::new();
+
+            for node in expr {
+                nodes.push(lowertohir(arena, node, symtable, level + 1)?);
+            }
+
+            arena.alloc(HirNode::Expr {
+                expr: HirExpr::Block(nodes),
+                pos: *pos,
+            })
+        }
         Node::Stmt(Stmt::ExprStmt { stmt, pos }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::ExprStmt(lowertohir(arena, stmt, symtable, level)?),
             pos: *pos,
@@ -695,8 +707,8 @@ mod tests {
                                 pos: CodePlace::new(1, 1),
                             }),
                             rhs: hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Number(1),
-                                pos: CodePlace::new(1, 1),
+                                expr: HirExpr::Number(2),
+                                pos: CodePlace::new(1, 5),
                             }),
                         },
                         pos: CodePlace::new(1, 5),
@@ -759,6 +771,59 @@ mod tests {
                 },
                 pos: CodePlace::new(1, 1),
             })],
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test7() {
+        let tokens = lexer(b"{mut x: i32 = 5; x = 314;}").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::ExprStmt(hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Block(vec![
+                        hirarena.alloc(HirNode::Stmt {
+                            stmt: HirStmt::Mut {
+                                name: "x",
+                                vartype: HirType::Normal {
+                                    name: "i32",
+                                    pos: CodePlace::new(1, 9),
+                                },
+                                value: Some(hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Number(5),
+                                    pos: CodePlace::new(1, 15),
+                                })),
+                                ispublic: false,
+                            },
+                            pos: CodePlace::new(1, 2),
+                        }),
+                        hirarena.alloc(HirNode::Stmt {
+                            stmt: HirStmt::ExprStmt(hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Assign {
+                                    lhs: hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Variable(&(symtable[1].symbols[0])),
+                                        pos: CodePlace::new(1, 18)
+                                    }),
+                                    rhs: hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Number(314),
+                                        pos: CodePlace::new(1, 22)
+                                    }),
+                                },
+                                pos: CodePlace::new(1, 22),
+                            })),
+                            pos: CodePlace::new(1, 2),
+                        })
+                    ]),
+                    pos: CodePlace::new(1, 2),
+                })),
+                pos: CodePlace::new(1, 1),
+            })]
         );
     }
 }
