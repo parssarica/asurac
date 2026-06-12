@@ -425,6 +425,27 @@ fn lowertohir<'ast, 'hir, 'src>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::Mut {
+            name,
+            vartype,
+            value,
+            ispublic,
+            pos,
+        }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Mut {
+                name: name,
+                vartype: lower_type(arena, vartype, symtable)?,
+                value: {
+                    if let Some(s) = value {
+                        Some(lowertohir(arena, s, symtable, level)?)
+                    } else {
+                        None
+                    }
+                },
+                ispublic: *ispublic,
+            },
+            pos: *pos,
+        }),
         _ => todo!(),
     })
 }
@@ -709,6 +730,35 @@ mod tests {
                     pos: CodePlace::new(1, 1),
                 })
             ],
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test6() {
+        let tokens = lexer(b"mut x: i32 = 5;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Mut {
+                    name: "x",
+                    vartype: HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 8)
+                    },
+                    value: Some(hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(5),
+                        pos: CodePlace::new(1, 14),
+                    })),
+                    ispublic: false,
+                },
+                pos: CodePlace::new(1, 1),
+            })],
         );
     }
 }
