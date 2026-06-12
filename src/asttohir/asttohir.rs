@@ -330,7 +330,7 @@ fn lowertohir<'ast, 'hir, 'src>(
         }),
         Node::Expr(Expr::Ident { expr, pos }) => {
             let mut searchlevel = level;
-            let mut symbol: Option<&Symbol<'ast, 'src>> = None;
+            let mut symbol: Option<&Symbol<'ast, 'src>>;
             loop {
                 symbol = symtable[searchlevel]
                     .symbols
@@ -343,6 +343,7 @@ fn lowertohir<'ast, 'hir, 'src>(
                 if searchlevel != 0 {
                     searchlevel -= 1;
                 } else {
+                    symbol = None;
                     break;
                 }
             }
@@ -356,6 +357,19 @@ fn lowertohir<'ast, 'hir, 'src>(
                 pos: *pos,
             })
         }
+        Node::Expr(Expr::Binary {
+            op,
+            left,
+            right,
+            pos,
+        }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Binary {
+                op: op.clone(),
+                left: lowertohir(arena, left, symtable, level)?,
+                right: lowertohir(arena, right, symtable, level)?,
+            },
+            pos: *pos,
+        }),
         Node::Stmt(Stmt::Const {
             name,
             vartype,
@@ -523,6 +537,55 @@ mod tests {
                     pos: CodePlace::new(1, 19),
                 })
             ],
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test3() {
+        let tokens = lexer(b"const x: i32 = 1 + 2 + 3;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Const {
+                    name: "x",
+                    vartype: HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 10),
+                    },
+                    value: Some(hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Binary {
+                            op: Cow::Borrowed("+"),
+                            left: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Binary {
+                                    op: Cow::Borrowed("+"),
+                                    left: hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Number(1),
+                                        pos: CodePlace::new(1, 16),
+                                    }),
+                                    right: hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Number(2),
+                                        pos: CodePlace::new(1, 20),
+                                    }),
+                                },
+                                pos: CodePlace::new(1, 20),
+                            }),
+                            right: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(3),
+                                pos: CodePlace::new(1, 24),
+                            })
+                        },
+                        pos: CodePlace::new(1, 24),
+                    })),
+                    ispublic: false,
+                },
+                pos: CodePlace::new(1, 1),
+            }),],
         );
     }
 }
