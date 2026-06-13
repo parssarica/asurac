@@ -502,6 +502,59 @@ fn lowertohir<'ast, 'hir, 'src>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::Struct {
+            name,
+            fields,
+            methods,
+            overloads,
+            ispublic,
+            generics,
+            pos,
+        }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Struct {
+                name: name,
+                fields: {
+                    let mut hirfields: Vec<(&'src str, HirType<'ast, 'hir, 'src>, bool)> =
+                        Vec::new();
+                    for field in fields {
+                        hirfields.push((field.0, lower_type(arena, &field.1, symtable)?, field.2));
+                    }
+
+                    hirfields
+                },
+                methods: {
+                    let mut hirmethods: Vec<&'hir HirNode<'ast, 'hir, 'src>> = Vec::new();
+                    for method in methods {
+                        hirmethods.push(lowertohir(arena, method, symtable, level + 1)?);
+                    }
+
+                    hirmethods
+                },
+                overloads: {
+                    let mut hiroverloads: Vec<&'hir HirNode<'ast, 'hir, 'src>> = Vec::new();
+                    for overload in overloads {
+                        hiroverloads.push(lowertohir(arena, overload, symtable, level + 1)?);
+                    }
+
+                    hiroverloads
+                },
+                ispublic: *ispublic,
+                generics: {
+                    let mut hirgenerics: Vec<(&'src str, Vec<HirType<'ast, 'hir, 'src>>)> =
+                        Vec::new();
+                    for generic in generics {
+                        let mut generictypes: Vec<HirType<'ast, 'hir, 'src>> = Vec::new();
+                        for generictype in &generic.1 {
+                            generictypes.push(lower_type(arena, &generictype, symtable)?);
+                        }
+                        hirgenerics.push((generic.0, generictypes));
+                    }
+
+                    hirgenerics
+                },
+            },
+            pos: *pos,
+        }),
         _ => todo!(),
     })
 }
@@ -904,6 +957,38 @@ mod tests {
                     generics: vec![("T", Vec::new()),],
                 },
                 pos: CodePlace::new(1, 5),
+            })]
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test9() {
+        let tokens = lexer(b"struct X { a: i32; }").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Struct {
+                    name: "X",
+                    fields: vec![(
+                        "a",
+                        HirType::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 15),
+                        },
+                        false
+                    )],
+                    methods: Vec::new(),
+                    overloads: Vec::new(),
+                    ispublic: false,
+                    generics: Vec::new(),
+                },
+                pos: CodePlace::new(1, 1),
             })]
         );
     }
