@@ -37,7 +37,7 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
 
     let hirarena = Arena::new();
 
-    let hir = match asttohir(&hirarena, &asttrees, &symtable) {
+    let _hir = match asttohir(&hirarena, &asttrees, &symtable) {
         Ok(n) => n,
         Err(x) => {
             return Err(x
