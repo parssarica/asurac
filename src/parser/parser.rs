@@ -1306,6 +1306,10 @@ fn parse_for<'a, 'src>(
     };
     let tokprog_body = if body.0.is_none() {
         skip_next(tokens, &[TokenType::RightCurlyBracket])
+            - tokprog_init
+            - tokprog_cond
+            - tokprog_update
+            - 1
     } else {
         body.1
     };
