@@ -165,13 +165,15 @@ pub fn gensymtable<'a, 'src>(
                     Some(Ok(sym)) => {
                         globid += 1;
                         globalscopesyms.push(sym.clone());
-                        if sym.kind == SymbolKind::Struct {
+                        if sym.kind == SymbolKind::Struct || sym.kind == SymbolKind::Enum {
                             let methods: &[&'a Node<'a, 'src>] = match sym.ast {
                                 Node::Stmt(Stmt::Struct { methods, .. }) => methods.as_ref(),
+                                Node::Stmt(Stmt::Enum { methods, .. }) => methods.as_ref(),
                                 _ => unreachable!(),
                             };
                             let overloads: &[&'a Node<'a, 'src>] = match sym.ast {
                                 Node::Stmt(Stmt::Struct { overloads, .. }) => overloads.as_ref(),
+                                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads.as_ref(),
                                 _ => unreachable!(),
                             };
                             for method in methods {
@@ -182,9 +184,9 @@ pub fn gensymtable<'a, 'src>(
                                     isglobal: false,
                                 };
                                 match gensym(method, 0, true, scopeid.clone()) {
-                                    Some(Ok(struct_method)) => symboltable.push(Scope {
+                                    Some(Ok(type_method)) => symboltable.push(Scope {
                                         scopeid: scopeid,
-                                        symbols: vec![struct_method],
+                                        symbols: vec![type_method],
                                     }),
                                     Some(Err(e)) => errs.push(e),
                                     _ => unreachable!(),
@@ -199,9 +201,9 @@ pub fn gensymtable<'a, 'src>(
                                     isglobal: false,
                                 };
                                 match gensym(overload, 0, true, scopeid.clone()) {
-                                    Some(Ok(struct_overload)) => symboltable.push(Scope {
+                                    Some(Ok(type_overload)) => symboltable.push(Scope {
                                         scopeid: scopeid,
-                                        symbols: vec![struct_overload],
+                                        symbols: vec![type_overload],
                                     }),
                                     Some(Err(e)) => errs.push(e),
                                     _ => unreachable!(),
@@ -653,6 +655,148 @@ mod tests {
                         kind: SymbolKind::Overload,
                         ast: match asts[0] {
                             Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
+                            _ => unreachable!(),
+                        },
+                        id: 0,
+                        name: "operator+".to_string(),
+                        scopeid: scopeid2,
+                    }],
+                },
+                Scope {
+                    scopeid: scopeid3.clone(),
+                    symbols: Vec::new(),
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn gensymtable_test9() {
+        let arena = Arena::new();
+        let tokens = lexer(b"enum X: i32 { fn x(self*) {} }").unwrap();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts);
+        let scopeid1 = ScopeId {
+            parent: None,
+            owner: None,
+            scopenum: 0,
+            isglobal: true,
+        };
+        let scopeid2 = ScopeId {
+            parent: Some(asts[0]),
+            owner: Some(match asts[0] {
+                Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
+                _ => unreachable!(),
+            }),
+            scopenum: 1,
+            isglobal: false,
+        };
+        let scopeid3 = ScopeId {
+            parent: Some(match asts[0] {
+                Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
+                _ => unreachable!(),
+            }),
+            owner: Some(match asts[0] {
+                Node::Stmt(Stmt::Enum { methods, .. }) => match methods[0] {
+                    Node::Stmt(Stmt::FunctionDefinition { body, .. }) => body,
+                    _ => unreachable!(),
+                },
+                _ => unreachable!(),
+            }),
+            scopenum: 1,
+            isglobal: false,
+        };
+
+        assert_eq!(
+            symtable.unwrap(),
+            vec![
+                Scope {
+                    scopeid: scopeid1.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Enum,
+                        ast: asts[0],
+                        id: 0,
+                        name: "X".to_string(),
+                        scopeid: scopeid1,
+                    }],
+                },
+                Scope {
+                    scopeid: scopeid2.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Function,
+                        ast: match asts[0] {
+                            Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
+                            _ => unreachable!(),
+                        },
+                        id: 0,
+                        name: "x".to_string(),
+                        scopeid: scopeid2,
+                    }],
+                },
+                Scope {
+                    scopeid: scopeid3.clone(),
+                    symbols: Vec::new(),
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn gensymtable_test10() {
+        let arena = Arena::new();
+        let tokens = lexer(b"enum X: i32 { operator +(self*, other: X) -> X {} }").unwrap();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts);
+        let scopeid1 = ScopeId {
+            parent: None,
+            owner: None,
+            scopenum: 0,
+            isglobal: true,
+        };
+        let scopeid2 = ScopeId {
+            parent: Some(asts[0]),
+            owner: Some(match asts[0] {
+                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
+                _ => unreachable!(),
+            }),
+            scopenum: 1,
+            isglobal: false,
+        };
+        let scopeid3 = ScopeId {
+            parent: Some(match asts[0] {
+                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
+                _ => unreachable!(),
+            }),
+            owner: Some(match asts[0] {
+                Node::Stmt(Stmt::Enum { overloads, .. }) => match overloads[0] {
+                    Node::Stmt(Stmt::Overload { block, .. }) => block,
+                    _ => unreachable!(),
+                },
+                _ => unreachable!(),
+            }),
+            scopenum: 1,
+            isglobal: false,
+        };
+
+        assert_eq!(
+            symtable.unwrap(),
+            vec![
+                Scope {
+                    scopeid: scopeid1.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Enum,
+                        ast: asts[0],
+                        id: 0,
+                        name: "X".to_string(),
+                        scopeid: scopeid1,
+                    }],
+                },
+                Scope {
+                    scopeid: scopeid2.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Overload,
+                        ast: match asts[0] {
+                            Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
                             _ => unreachable!(),
                         },
                         id: 0,
