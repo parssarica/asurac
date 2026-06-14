@@ -602,6 +602,27 @@ fn lowertohir<'ast, 'hir, 'src>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::Overload {
+            op,
+            selfarg,
+            othername,
+            othertype,
+            returntype,
+            block,
+            ispublic,
+            pos,
+        }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Overload {
+                op: op,
+                selfarg: lower_type(arena, selfarg, symtable)?,
+                othername: othername,
+                othertype: lower_type(arena, othertype, symtable)?,
+                returntype: lower_type(arena, othertype, symtable)?,
+                block: lowertohir(arena, block, symtable, level)?,
+                ispublic: *ispublic,
+            },
+            pos: *pos,
+        }),
         _ => todo!(),
     })
 }
@@ -1071,6 +1092,72 @@ mod tests {
                     methods: Vec::new(),
                     overloads: Vec::new(),
                     ispublic: false,
+                },
+                pos: CodePlace::new(1, 1),
+            })]
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test11() {
+        let tokens =
+            lexer(b"struct X { operator +(self*, other: X) -> X {mut a: X = other;}}").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Struct {
+                    name: "X",
+                    fields: Vec::new(),
+                    methods: Vec::new(),
+                    overloads: vec![hirarena.alloc(HirNode::Stmt {
+                        stmt: HirStmt::Overload {
+                            op: "+",
+                            selfarg: HirType::Pointer {
+                                ty: Box::new(HirType::Normal {
+                                    name: "self",
+                                    pos: CodePlace::new(1, 23),
+                                }),
+                                pos: CodePlace::new(1, 23),
+                            },
+                            othername: "other",
+                            othertype: HirType::Normal {
+                                name: "X",
+                                pos: CodePlace::new(1, 37),
+                            },
+                            returntype: HirType::Normal {
+                                name: "X",
+                                pos: CodePlace::new(1, 37),
+                            },
+                            block: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Block(vec![hirarena.alloc(HirNode::Stmt {
+                                    stmt: HirStmt::Mut {
+                                        name: "a",
+                                        vartype: HirType::Normal {
+                                            name: "X",
+                                            pos: CodePlace::new(1, 53),
+                                        },
+                                        value: Some(hirarena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Variable(&(symtable[2].symbols[1])),
+                                            pos: CodePlace::new(1, 57),
+                                        })),
+                                        ispublic: false
+                                    },
+                                    pos: CodePlace::new(1, 46),
+                                })]),
+                                pos: CodePlace::new(1, 46),
+                            }),
+                            ispublic: false
+                        },
+                        pos: CodePlace::new(1, 21),
+                    }),],
+                    ispublic: false,
+                    generics: Vec::new(),
                 },
                 pos: CodePlace::new(1, 1),
             })]
