@@ -555,6 +555,53 @@ fn lowertohir<'ast, 'hir, 'src>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::Enum {
+            enumname,
+            enumtype,
+            fields,
+            methods,
+            overloads,
+            ispublic,
+            pos,
+        }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Enum {
+                enumname: enumname,
+                enumtype: lower_type(arena, enumtype, symtable)?,
+                fields: {
+                    let mut enumfields: Vec<(&'src str, Option<&'hir HirNode<'ast, 'hir, 'src>>)> =
+                        Vec::new();
+                    for field in fields {
+                        enumfields.push((field.0, {
+                            if let Some(s) = field.1 {
+                                Some(lowertohir(arena, s, symtable, level)?)
+                            } else {
+                                None
+                            }
+                        }))
+                    }
+
+                    enumfields
+                },
+                methods: {
+                    let mut hirmethods: Vec<&'hir HirNode<'ast, 'hir, 'src>> = Vec::new();
+                    for method in methods {
+                        hirmethods.push(lowertohir(arena, method, symtable, level + 1)?);
+                    }
+
+                    hirmethods
+                },
+                overloads: {
+                    let mut hiroverloads: Vec<&'hir HirNode<'ast, 'hir, 'src>> = Vec::new();
+                    for overload in overloads {
+                        hiroverloads.push(lowertohir(arena, overload, symtable, level + 1)?);
+                    }
+
+                    hiroverloads
+                },
+                ispublic: *ispublic,
+            },
+            pos: *pos,
+        }),
         _ => todo!(),
     })
 }
@@ -987,6 +1034,43 @@ mod tests {
                     overloads: Vec::new(),
                     ispublic: false,
                     generics: Vec::new(),
+                },
+                pos: CodePlace::new(1, 1),
+            })]
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test10() {
+        let tokens = lexer(b"enum X: i32 { a = 0, b }").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Enum {
+                    enumname: "X",
+                    enumtype: HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 9),
+                    },
+                    fields: vec![
+                        (
+                            "a",
+                            Some(hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(0),
+                                pos: CodePlace::new(1, 19),
+                            })),
+                        ),
+                        ("b", None,)
+                    ],
+                    methods: Vec::new(),
+                    overloads: Vec::new(),
+                    ispublic: false,
                 },
                 pos: CodePlace::new(1, 1),
             })]
