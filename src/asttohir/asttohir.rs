@@ -466,6 +466,13 @@ fn lowertohir<'ast, 'hir, 'src>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::While { cond, body, pos }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::While {
+                cond: lowertohir(arena, cond, symtable, level)?,
+                body: lowertohir(arena, body, symtable, level)?,
+            },
+            pos: *pos,
+        }),
         Node::Stmt(Stmt::FunctionDefinition {
             name,
             arguments,
@@ -1192,6 +1199,7 @@ mod tests {
             })]
         );
     }
+
     #[test]
     fn ast_to_hir_lowering_test13() {
         let tokens = lexer(b"break;").unwrap();
@@ -1208,6 +1216,43 @@ mod tests {
                     expr: HirExpr::Break,
                     pos: CodePlace::new(1, 1),
                 })),
+                pos: CodePlace::new(1, 1),
+            })]
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test14() {
+        let tokens = lexer(b"while (10 > 5) {}").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let hir = asttohir(&hirarena, &asts, &symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            vec![hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::While {
+                    cond: hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Binary {
+                            op: ">".to_string(),
+                            left: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(10),
+                                pos: CodePlace::new(1, 8)
+                            }),
+                            right: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(5),
+                                pos: CodePlace::new(1, 13)
+                            }),
+                        },
+                        pos: CodePlace::new(1, 13),
+                    }),
+                    body: hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Block(Vec::new()),
+                        pos: CodePlace::new(1, 17),
+                    }),
+                },
                 pos: CodePlace::new(1, 1),
             })]
         );
