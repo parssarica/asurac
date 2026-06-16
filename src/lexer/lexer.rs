@@ -961,4 +961,25 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn lexer_test16() {
+        let txt = b">>=+";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_ok(), "Lexer failed for no reason.");
+        assert_eq!(
+            tokens.unwrap(),
+            vec![
+                Token {
+                    toktype: TokenType::Operator(">>="),
+                    place: CodePlace::new(1, 1),
+                },
+                Token {
+                    toktype: TokenType::Operator("+"),
+                    place: CodePlace::new(1, 4),
+                },
+            ]
+        );
+    }
 }
