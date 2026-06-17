@@ -25,7 +25,7 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
         Err(x) => return Err(x.into_iter().map(|e| CompileError::Parser(e)).collect()),
     };
 
-    let symtable = match gensymtable(&asttrees) {
+    let mut symtable = match gensymtable(&asttrees) {
         Ok(n) => n,
         Err(x) => {
             return Err(x
@@ -37,7 +37,7 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
 
     let hirarena = Arena::new();
 
-    let _hir = match asttohir(&hirarena, &asttrees, &symtable) {
+    let _hir = match asttohir(&hirarena, &asttrees, &mut symtable) {
         Ok(n) => n,
         Err(x) => {
             return Err(x

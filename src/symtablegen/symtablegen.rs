@@ -12,7 +12,7 @@ pub struct ScopeId<'a, 'src> {
 #[derive(Debug, PartialEq, Clone)]
 pub struct Symbol<'a, 'src> {
     pub kind: SymbolKind,
-    pub ast: &'a Node<'a, 'src>,
+    pub ast: Option<&'a Node<'a, 'src>>,
     pub id: usize,
     pub name: String,
     pub scopeid: ScopeId<'a, 'src>,
@@ -51,14 +51,14 @@ fn gensym<'a, 'src>(
     match ast {
         Node::Stmt(Stmt::Const { name, .. }) => Some(Ok(Symbol {
             kind: SymbolKind::Const,
-            ast: ast,
+            ast: Some(ast),
             id: id,
             name: name.to_string(),
             scopeid: scopeid,
         })),
         Node::Stmt(Stmt::Mut { name, .. }) => Some(Ok(Symbol {
             kind: SymbolKind::Mut,
-            ast: ast,
+            ast: Some(ast),
             id: id,
             name: name.to_string(),
             scopeid: scopeid,
@@ -69,7 +69,7 @@ fn gensym<'a, 'src>(
             } else {
                 Some(Ok(Symbol {
                     kind: SymbolKind::Enum,
-                    ast: ast,
+                    ast: Some(ast),
                     id: id,
                     name: enumname.to_string(),
                     scopeid: scopeid,
@@ -82,7 +82,7 @@ fn gensym<'a, 'src>(
             } else {
                 Some(Ok(Symbol {
                     kind: SymbolKind::Struct,
-                    ast: ast,
+                    ast: Some(ast),
                     id: id,
                     name: name.to_string(),
                     scopeid: scopeid,
@@ -95,7 +95,7 @@ fn gensym<'a, 'src>(
             } else {
                 Some(Ok(Symbol {
                     kind: SymbolKind::Function,
-                    ast: ast,
+                    ast: Some(ast),
                     id: id,
                     name: name.to_string(),
                     scopeid: scopeid,
@@ -104,7 +104,7 @@ fn gensym<'a, 'src>(
         }
         Node::Stmt(Stmt::Overload { op, .. }) => Some(Ok(Symbol {
             kind: SymbolKind::Overload,
-            ast: ast,
+            ast: Some(ast),
             id: id,
             name: format!("operator{}", op),
             scopeid: scopeid,
@@ -167,19 +167,19 @@ pub fn gensymtable<'a, 'src>(
                         globid += 1;
                         globalscopesyms.push(sym.clone());
                         if sym.kind == SymbolKind::Struct || sym.kind == SymbolKind::Enum {
-                            let methods: &[&'a Node<'a, 'src>] = match sym.ast {
+                            let methods: &[&'a Node<'a, 'src>] = match sym.ast.unwrap() {
                                 Node::Stmt(Stmt::Struct { methods, .. }) => methods.as_ref(),
                                 Node::Stmt(Stmt::Enum { methods, .. }) => methods.as_ref(),
                                 _ => unreachable!(),
                             };
-                            let overloads: &[&'a Node<'a, 'src>] = match sym.ast {
+                            let overloads: &[&'a Node<'a, 'src>] = match sym.ast.unwrap() {
                                 Node::Stmt(Stmt::Struct { overloads, .. }) => overloads.as_ref(),
                                 Node::Stmt(Stmt::Enum { overloads, .. }) => overloads.as_ref(),
                                 _ => unreachable!(),
                             };
                             for method in methods {
                                 let scopeid = ScopeId {
-                                    parent: Some(sym.ast),
+                                    parent: Some(sym.ast.unwrap()),
                                     owner: Some(method),
                                     scopenum: globid,
                                     isglobal: false,
@@ -196,7 +196,7 @@ pub fn gensymtable<'a, 'src>(
 
                             for overload in overloads {
                                 let scopeid = ScopeId {
-                                    parent: Some(sym.ast),
+                                    parent: Some(sym.ast.unwrap()),
                                     owner: Some(overload),
                                     scopenum: globid,
                                     isglobal: false,
@@ -219,14 +219,14 @@ pub fn gensymtable<'a, 'src>(
                                             symbols: vec![
                                                 Symbol {
                                                     kind: SymbolKind::Parameter,
-                                                    ast: overload,
+                                                    ast: Some(overload),
                                                     id: 0,
                                                     name: "self".to_string(),
                                                     scopeid: scopeid.clone(),
                                                 },
                                                 Symbol {
                                                     kind: SymbolKind::Parameter,
-                                                    ast: overload,
+                                                    ast: Some(overload),
                                                     id: 1,
                                                     name: match overload {
                                                         Node::Stmt(Stmt::Overload {
@@ -267,7 +267,7 @@ pub fn gensymtable<'a, 'src>(
                                     for arg in args {
                                         parameters.push(Symbol {
                                             kind: SymbolKind::Parameter,
-                                            ast: n,
+                                            ast: Some(n),
                                             id: i,
                                             name: arg.0.to_string(),
                                             scopeid: scopeid.clone(),
@@ -339,7 +339,7 @@ mod tests {
                 scopeid: scopeid.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Const,
-                    ast: asts[0],
+                    ast: Some(asts[0]),
                     id: 0,
                     name: "x".to_string(),
                     scopeid: scopeid,
@@ -367,7 +367,7 @@ mod tests {
                 scopeid: scopeid.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Mut,
-                    ast: asts[0],
+                    ast: Some(asts[0]),
                     id: 0,
                     name: "x".to_string(),
                     scopeid: scopeid
@@ -411,7 +411,7 @@ mod tests {
                     scopeid: scopeid.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Function,
-                        ast: asts[0],
+                        ast: Some(asts[0]),
                         id: 0,
                         name: "x".to_string(),
                         scopeid: scopeid.clone(),
@@ -448,7 +448,7 @@ mod tests {
                 scopeid: scopeid.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Struct,
-                    ast: asts[0],
+                    ast: Some(asts[0]),
                     id: 0,
                     name: "X".to_string(),
                     scopeid: scopeid.clone()
@@ -476,7 +476,7 @@ mod tests {
                 scopeid: scopeid.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Enum,
-                    ast: asts[0],
+                    ast: Some(asts[0]),
                     id: 0,
                     name: "X".to_string(),
                     scopeid: scopeid.clone(),
@@ -534,7 +534,7 @@ mod tests {
                 scopeid: scopeid1.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Const,
-                    ast: asts[0],
+                    ast: Some(asts[0]),
                     id: 0,
                     name: "x".to_string(),
                     scopeid: scopeid1.clone(),
@@ -549,7 +549,7 @@ mod tests {
                 symbols: vec![
                     Symbol {
                         kind: SymbolKind::Mut,
-                        ast: match asts[1] {
+                        ast: Some(match asts[1] {
                             Node::Stmt(Stmt::ExprStmt {
                                 stmt: Node::Expr(Expr::If { then, .. }),
                                 ..
@@ -558,14 +558,14 @@ mod tests {
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
-                        },
+                        }),
                         id: 0,
                         name: "y".to_string(),
                         scopeid: scopeid2.clone(),
                     },
                     Symbol {
                         kind: SymbolKind::Const,
-                        ast: match asts[1] {
+                        ast: Some(match asts[1] {
                             Node::Stmt(Stmt::ExprStmt {
                                 stmt: Node::Expr(Expr::If { then, .. }),
                                 ..
@@ -574,7 +574,7 @@ mod tests {
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
-                        },
+                        }),
                         id: 1,
                         name: "z".to_string(),
                         scopeid: scopeid2.clone(),
@@ -589,7 +589,7 @@ mod tests {
                 scopeid: scopeid3.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Const,
-                    ast: match asts[1] {
+                    ast: Some(match asts[1] {
                         Node::Stmt(Stmt::ExprStmt {
                             stmt: Node::Expr(Expr::If { elsebranch, .. }),
                             ..
@@ -598,7 +598,7 @@ mod tests {
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
-                    },
+                    }),
                     id: 0,
                     name: "t".to_string(),
                     scopeid: scopeid3.clone(),
@@ -652,7 +652,7 @@ mod tests {
                     scopeid: scopeid1.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Struct,
-                        ast: asts[0],
+                        ast: Some(asts[0]),
                         id: 0,
                         name: "X".to_string(),
                         scopeid: scopeid1,
@@ -662,10 +662,10 @@ mod tests {
                     scopeid: scopeid2.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Function,
-                        ast: match asts[0] {
+                        ast: Some(match asts[0] {
                             Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
                             _ => unreachable!(),
-                        },
+                        }),
                         id: 0,
                         name: "x".to_string(),
                         scopeid: scopeid2,
@@ -732,7 +732,7 @@ mod tests {
                     scopeid: scopeid1.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Struct,
-                        ast: asts[0],
+                        ast: Some(asts[0]),
                         id: 0,
                         name: "X".to_string(),
                         scopeid: scopeid1,
@@ -742,10 +742,10 @@ mod tests {
                     scopeid: scopeid2.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Overload,
-                        ast: match asts[0] {
+                        ast: Some(match asts[0] {
                             Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
                             _ => unreachable!(),
-                        },
+                        }),
                         id: 0,
                         name: "operator+".to_string(),
                         scopeid: scopeid2,
@@ -756,20 +756,20 @@ mod tests {
                     symbols: vec![
                         Symbol {
                             kind: SymbolKind::Parameter,
-                            ast: match asts[0] {
+                            ast: Some(match asts[0] {
                                 Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
                                 _ => unreachable!(),
-                            },
+                            }),
                             id: 0,
                             name: "self".to_string(),
                             scopeid: scopeid3.clone(),
                         },
                         Symbol {
                             kind: SymbolKind::Parameter,
-                            ast: match asts[0] {
+                            ast: Some(match asts[0] {
                                 Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
                                 _ => unreachable!(),
-                            },
+                            }),
                             id: 1,
                             name: "other".to_string(),
                             scopeid: scopeid3,
@@ -828,7 +828,7 @@ mod tests {
                     scopeid: scopeid1.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Enum,
-                        ast: asts[0],
+                        ast: Some(asts[0]),
                         id: 0,
                         name: "X".to_string(),
                         scopeid: scopeid1,
@@ -838,10 +838,10 @@ mod tests {
                     scopeid: scopeid2.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Function,
-                        ast: match asts[0] {
+                        ast: Some(match asts[0] {
                             Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
                             _ => unreachable!(),
-                        },
+                        }),
                         id: 0,
                         name: "x".to_string(),
                         scopeid: scopeid2,
@@ -908,7 +908,7 @@ mod tests {
                     scopeid: scopeid1.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Enum,
-                        ast: asts[0],
+                        ast: Some(asts[0]),
                         id: 0,
                         name: "X".to_string(),
                         scopeid: scopeid1,
@@ -918,10 +918,10 @@ mod tests {
                     scopeid: scopeid2.clone(),
                     symbols: vec![Symbol {
                         kind: SymbolKind::Overload,
-                        ast: match asts[0] {
+                        ast: Some(match asts[0] {
                             Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
                             _ => unreachable!(),
-                        },
+                        }),
                         id: 0,
                         name: "operator+".to_string(),
                         scopeid: scopeid2,
@@ -932,20 +932,20 @@ mod tests {
                     symbols: vec![
                         Symbol {
                             kind: SymbolKind::Parameter,
-                            ast: match asts[0] {
+                            ast: Some(match asts[0] {
                                 Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
                                 _ => unreachable!(),
-                            },
+                            }),
                             id: 0,
                             name: "self".to_string(),
                             scopeid: scopeid3.clone(),
                         },
                         Symbol {
                             kind: SymbolKind::Parameter,
-                            ast: match asts[0] {
+                            ast: Some(match asts[0] {
                                 Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
                                 _ => unreachable!(),
-                            },
+                            }),
                             id: 1,
                             name: "other".to_string(),
                             scopeid: scopeid3,

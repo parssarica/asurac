@@ -10,12 +10,11 @@ pub enum State : i32 {
         };
     }
 
-    // Generic function inside an enum (No generics on the enum itself, but its methods can be generic)
     pub fn process_value(self, val: T) -> T generic T: i32, f32 {
         if (self == State.ON) {
             return val;
         }
-        return val * 0; // Clears the value if system is not operational
+        return val * 0;
     }
 }
 
@@ -32,7 +31,22 @@ pub struct Point {
     }
 }
 
-// Global generic function with constraints
+// 1. CUSTOM ITERATOR STRUCT
+pub struct RangeIterator {
+    pub current: i32;
+    pub max: i32;
+
+    // The required iterator protocol method signature.
+    // Returns an optional pointer to Self. When it returns null, foreach loops terminate.
+    pub fn next(self*) -> RangeIterator*? {
+        if (self->current >= self->max) {
+            return null;
+        }
+        self->current = self->current + 1;
+        return self;
+    }
+}
+
 pub fn max(a: T, b: T) -> T generic T: i32, f32 {
     if (a > b) {
         return a;
