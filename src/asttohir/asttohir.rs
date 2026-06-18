@@ -432,6 +432,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                 pos: *pos,
             })
         }
+        Node::Expr(Expr::Member { obj, field, dereferencing, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Member {
+                obj: lowertohir(arena, obj, symtable, level)?,
+                field: field,
+                dereferencing: *dereferencing,
+            },
+            pos: *pos,
+        }),
         Node::Expr(Expr::Move { expr, pos }) => {
             arena.alloc(HirNode::Expr {
                 expr: HirExpr::Move(lowertohir(arena, expr, symtable, level)?),
@@ -456,6 +464,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                 pos: *pos,
             })
         }
+        Node::Expr(Expr::Index { obj, index, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Index {
+                obj: lowertohir(arena, obj, symtable, level)?,
+                index: lowertohir(arena, index, symtable, level)?,
+            },
+            pos: *pos
+        }),
         Node::Expr(Expr::Continue(pos)) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Continue,
             pos: *pos,
@@ -2007,6 +2022,69 @@ mod tests {
                     ispublic: false,
                 },
                 pos: CodePlace::new(1, 24),
+            }),
+        ];
+        let hir = asttohir(&hirarena, &asts, &mut symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            correcthir
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test20() {
+        let tokens = lexer(b"const box: i32; const bit: u32 = box.bits[0];").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let mut symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcthir = vec![
+            hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Const {
+                    name: "box",
+                    vartype: HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 12),
+                    },
+                    value: None,
+                    ispublic: false,
+                },
+                pos: CodePlace::new(1, 1),
+            }),
+            hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Const {
+                    name: "bit",
+                    vartype: HirType::Normal {
+                        name: "u32",
+                        pos: CodePlace::new(1, 28),
+                    },
+                    value: Some(hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Index {
+                            obj: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Member {
+                                    obj: hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Variable {
+                                            scopenum: 0,
+                                            symbolnum: 0,
+                                        },
+                                        pos: CodePlace::new(1, 34),
+                                    }),
+                                    field: "bits",
+                                    dereferencing: false,
+                                },
+                                pos: CodePlace::new(1, 38),
+                            }),
+                            index: hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(0),
+                                pos: CodePlace::new(1, 43),
+                            }),
+                        },
+                        pos: CodePlace::new(1, 43),
+                    })),
+                    ispublic: false,
+                },
+                pos: CodePlace::new(1, 17),
             }),
         ];
         let hir = asttohir(&hirarena, &asts, &mut symtable).unwrap();
