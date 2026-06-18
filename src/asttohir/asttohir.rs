@@ -358,6 +358,10 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
             expr: HirExpr::Number(*expr),
             pos: *pos,
         }),
+        Node::Expr(Expr::FloatingPoint { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::FloatingPoint(*expr),
+            pos: *pos,
+        }),
         Node::Expr(Expr::Ident { expr, pos }) => {
             let (sym, symscope) = findsym(symtable, expr, level, *pos)?;
             arena.alloc(HirNode::Expr {
@@ -1832,6 +1836,38 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 21),
                 })
+            ];
+        let hir = asttohir(&hirarena, &asts, &mut symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            correcthir
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test18() {
+        let tokens = lexer(b"const pi: f64 = 3.14;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let mut symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcthir = vec![
+                hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::Const {
+                        name: "pi",
+                        vartype: HirType::Normal {
+                            name: "f64",
+                            pos: CodePlace::new(1, 11),
+                        },
+                        value: Some(hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::FloatingPoint(3.14),
+                            pos: CodePlace::new(1, 17),
+                        })),
+                        ispublic: false,
+                    },
+                    pos: CodePlace::new(1, 1),
+                }),
             ];
         let hir = asttohir(&hirarena, &asts, &mut symtable).unwrap();
 
