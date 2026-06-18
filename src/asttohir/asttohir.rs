@@ -432,6 +432,23 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                 pos: *pos,
             })
         }
+        Node::Expr(Expr::Call { func, args, pos }) => {
+            arena.alloc(HirNode::Expr {
+                expr: HirExpr::Call {
+                    func: lowertohir(arena, func, symtable, level)?,
+                    args: {
+                        let mut hirargs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
+
+                        for arg in args {
+                            hirargs.push(lowertohir(arena, arg, symtable, level)?);
+                        }
+
+                        hirargs
+                    }
+                },
+                pos: *pos,
+            })
+        }
         Node::Expr(Expr::Member { obj, field, dereferencing, pos }) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Member {
                 obj: lowertohir(arena, obj, symtable, level)?,
@@ -2085,6 +2102,59 @@ mod tests {
                     ispublic: false,
                 },
                 pos: CodePlace::new(1, 17),
+            }),
+        ];
+        let hir = asttohir(&hirarena, &asts, &mut symtable).unwrap();
+
+        assert_eq!(
+            hir,
+            correcthir
+        );
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test21() {
+        let tokens = lexer(b"fn x(a: i32) {} x(314);").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let mut symtable = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcthir = vec![
+            hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::FunctionDefinition {
+                    name: "x",
+                    arguments: vec![("a", HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 9),
+                    })],
+                    returntype: None,
+                    body: hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Block(Vec::new()),
+                        pos: CodePlace::new(1, 15),
+                    }),
+                    ispublic: false,
+                    generics: Vec::new(),
+                },
+                pos: CodePlace::new(1, 1),
+            }),
+            hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::ExprStmt(hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Call {
+                                func: hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Variable {
+                                        scopenum: 0,
+                                        symbolnum: 0,
+                                    },
+                                    pos: CodePlace::new(1, 17),
+                                }),
+                                args: vec![hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Number(314),
+                                    pos: CodePlace::new(1, 19),
+                                })],
+                            },
+                            pos: CodePlace::new(1, 18),
+                        })),
+                pos: CodePlace::new(1, 1),
             }),
         ];
         let hir = asttohir(&hirarena, &asts, &mut symtable).unwrap();
