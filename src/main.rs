@@ -1,92 +1,83 @@
-pub use crate::common::CodePlace;
 use clap::Parser;
 
-mod asttohir;
-mod cli;
-mod common;
-mod compiler;
-mod lexer;
-mod parser;
-mod symtablegen;
-
 fn main() {
-    let args = cli::Args::parse();
+    let args = asurac::cli::Args::parse();
     let file = &args.files[0];
     let content = std::fs::read(file).unwrap_or_else(|_| {
         println!("ERROR: File '{}' isn't found.", file);
         std::process::exit(1);
     });
-    let errors = compiler::compile(&content);
+    let errors = asurac::compiler::compile(&content);
 
     if errors.is_err() {
         errors.unwrap_err().iter().for_each(|x| match x {
-            compiler::CompileError::Lexer(e) => match e.0 {
-                lexer::lexer::LexerError::InvalidToken => println!(
+            asurac::compiler::CompileError::Lexer(e) => match e.0 {
+                asurac::lexer::lexer::LexerError::InvalidToken => println!(
                     "ERROR: Invalid token found at line {}, column {}.",
                     e.1.line, e.1.col
                 ),
-                lexer::lexer::LexerError::UnclosedStringLiteral => println!(
+                asurac::lexer::lexer::LexerError::UnclosedStringLiteral => println!(
                     "ERROR: Unclosed string literal found at line {}, column {}.",
                     e.1.line, e.1.col
                 ),
-                lexer::lexer::LexerError::InvalidEscape => println!(
+                asurac::lexer::lexer::LexerError::InvalidEscape => println!(
                     "ERROR: Invalid escape character found at line {}, column {}.",
                     e.1.line, e.1.col
                 ),
-                lexer::lexer::LexerError::InvalidHexCode => println!(
+                asurac::lexer::lexer::LexerError::InvalidHexCode => println!(
                     "ERROR: Invalid hex code found at line {}, column {}.",
                     e.1.line, e.1.col
                 ),
-                lexer::lexer::LexerError::NonUTF8Character => println!(
+                asurac::lexer::lexer::LexerError::NonUTF8Character => println!(
                     "ERROR: Non UTF8 character found at line {}, column {}.",
                     e.1.line, e.1.col
                 ),
             },
-            compiler::CompileError::Parser(e) => match e.0 {
-                parser::parser::ParserError::UnexpectedToken => {
+            asurac::compiler::CompileError::Parser(e) => match e.0 {
+                asurac::parser::parser::ParserError::UnexpectedToken => {
                     println!("Unexpected token found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::NoToken => {
+                asurac::parser::parser::ParserError::NoToken => {
                     println!("No token found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::UnclosedParenthesis => {
+                asurac::parser::parser::ParserError::UnclosedParenthesis => {
                     println!("Unclosed Parenthesis found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::UnclosedCurlyBracket => {
+                asurac::parser::parser::ParserError::UnclosedCurlyBracket => {
                     println!("Unclosed Curly Bracket found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::UnclosedSquareBracket => {
+                asurac::parser::parser::ParserError::UnclosedSquareBracket => {
                     println!("Unclosed Square Bracket found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::UnexpectedField => {
+                asurac::parser::parser::ParserError::UnexpectedField => {
                     println!("Unexpected Field found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::FieldUsedAgain => {
+                asurac::parser::parser::ParserError::FieldUsedAgain => {
                     println!("Field Used Again found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::MissingField => {
+                asurac::parser::parser::ParserError::MissingField => {
                     println!("Missing Field found at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::ExpectedSemicolon => {
+                asurac::parser::parser::ParserError::ExpectedSemicolon => {
                     println!("Expected Semicolon at line {}.", e.1.line)
                 }
-                parser::parser::ParserError::UnexpectedMatchType => {
+                asurac::parser::parser::ParserError::UnexpectedMatchType => {
                     println!("Unexpected Match Type found at line {}.", e.1.line)
                 }
             },
-            compiler::CompileError::SymbolTable(e) => match e.0 {
-                symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {
+            asurac::compiler::CompileError::SymbolTable(e) => match e.0 {
+                asurac::symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {
                     println!("Function declaration found at line {}.", e.1.line)
                 }
-                symtablegen::symtablegen::SymbolTableError::StructDeclInScope => {
+                asurac::symtablegen::symtablegen::SymbolTableError::StructDeclInScope => {
                     println!("Struct declaration found at line {}.", e.1.line)
                 }
-                symtablegen::symtablegen::SymbolTableError::EnumDeclInScope => {
+                asurac::symtablegen::symtablegen::SymbolTableError::EnumDeclInScope => {
                     println!("Enum declaration found at line {}.", e.1.line)
                 }
             },
-            compiler::CompileError::AstToHirLowering(e) => match e.0 {
-                asttohir::asttohir::AstToHirLoweringError::SymbolNotFound(s) => {
+            asurac::compiler::CompileError::AstToHirLowering(e) => match e.0 {
+                asurac::asttohir::asttohir::AstToHirLoweringError::SymbolNotFound(s) => {
                     println!(
                         "Undeclared symbol {}'s usage found at line {}.",
                         s, e.1.line

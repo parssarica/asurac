@@ -457,6 +457,7 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
                 b'\'' => {
                     if i + 1 >= file.len() {
                         errors.push((LexerError::UnclosedStringLiteral, place));
+                        i += 1;
                         continue 'main;
                     }
                     let ch = parse_char_literal(&file[i + 1..]);
@@ -981,5 +982,13 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn lexer_test17() {
+        let txt = b"@'";
+        let tokens = lexer(txt);
+
+        assert!(tokens.is_err(), "Lexer didn't fail.");
     }
 }

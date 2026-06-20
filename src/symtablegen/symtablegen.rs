@@ -2,26 +2,23 @@ use crate::parser::parser::{Expr, Node, Stmt};
 use crate::CodePlace;
 
 #[derive(Debug, PartialEq, Clone)]
-pub struct ScopeId<'a, 'src> {
-    pub parent: Option<&'a Node<'a, 'src>>,
-    pub owner: Option<&'a Node<'a, 'src>>,
+pub struct ScopeId {
     pub scopenum: usize,
     pub isglobal: bool,
 }
 
 #[derive(Debug, PartialEq, Clone)]
-pub struct Symbol<'a, 'src> {
+pub struct Symbol {
     pub kind: SymbolKind,
-    pub ast: Option<&'a Node<'a, 'src>>,
     pub id: usize,
     pub name: String,
-    pub scopeid: ScopeId<'a, 'src>,
+    pub scopeid: ScopeId,
 }
 
 #[derive(Debug, PartialEq)]
-pub struct Scope<'a, 'src> {
-    pub scopeid: ScopeId<'a, 'src>,
-    pub symbols: Vec<Symbol<'a, 'src>>,
+pub struct Scope {
+    pub scopeid: ScopeId,
+    pub symbols: Vec<Symbol>,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -46,19 +43,17 @@ fn gensym<'a, 'src>(
     ast: &'a Node<'a, 'src>,
     id: usize,
     isglobal: bool,
-    scopeid: ScopeId<'a, 'src>,
-) -> Option<Result<Symbol<'a, 'src>, (SymbolTableError, CodePlace)>> {
+    scopeid: ScopeId,
+) -> Option<Result<Symbol, (SymbolTableError, CodePlace)>> {
     match ast {
         Node::Stmt(Stmt::Const { name, .. }) => Some(Ok(Symbol {
             kind: SymbolKind::Const,
-            ast: Some(ast),
             id: id,
             name: name.to_string(),
             scopeid: scopeid,
         })),
         Node::Stmt(Stmt::Mut { name, .. }) => Some(Ok(Symbol {
             kind: SymbolKind::Mut,
-            ast: Some(ast),
             id: id,
             name: name.to_string(),
             scopeid: scopeid,
@@ -69,7 +64,6 @@ fn gensym<'a, 'src>(
             } else {
                 Some(Ok(Symbol {
                     kind: SymbolKind::Enum,
-                    ast: Some(ast),
                     id: id,
                     name: enumname.to_string(),
                     scopeid: scopeid,
@@ -82,7 +76,6 @@ fn gensym<'a, 'src>(
             } else {
                 Some(Ok(Symbol {
                     kind: SymbolKind::Struct,
-                    ast: Some(ast),
                     id: id,
                     name: name.to_string(),
                     scopeid: scopeid,
@@ -95,7 +88,6 @@ fn gensym<'a, 'src>(
             } else {
                 Some(Ok(Symbol {
                     kind: SymbolKind::Function,
-                    ast: Some(ast),
                     id: id,
                     name: name.to_string(),
                     scopeid: scopeid,
@@ -104,7 +96,6 @@ fn gensym<'a, 'src>(
         }
         Node::Stmt(Stmt::Overload { op, .. }) => Some(Ok(Symbol {
             kind: SymbolKind::Overload,
-            ast: Some(ast),
             id: id,
             name: format!("operator{}", op),
             scopeid: scopeid,
@@ -115,33 +106,39 @@ fn gensym<'a, 'src>(
 
 pub fn gensymtable<'a, 'src>(
     asts: &[&'a Node<'a, 'src>],
-) -> Result<Vec<Scope<'a, 'src>>, Vec<(SymbolTableError, CodePlace)>> {
-    let mut symboltable: Vec<Scope<'a, 'src>> = Vec::new();
+) -> Result<
+    (
+        Vec<Scope>,
+        Vec<Option<&'a Node<'a, 'src>>>,
+        Vec<Option<&'a Node<'a, 'src>>>,
+    ),
+    Vec<(SymbolTableError, CodePlace)>,
+> {
+    let mut symboltable: Vec<Scope> = Vec::new();
     let mut scopenum = 1;
     let mut errs: Vec<(SymbolTableError, CodePlace)> = Vec::new();
-    let mut globalscopesyms: Vec<Symbol<'a, 'src>> = Vec::new();
-    let mut globid = 0;
+    let mut globalscopesyms: Vec<Symbol> = Vec::new();
+    let mut definitions: Vec<Option<&'a Node<'a, 'src>>> = Vec::new();
+    let mut scopes: Vec<Option<&'a Node<'a, 'src>>> = Vec::new();
 
     for ast in asts {
         ast.travel(
-            &mut |n: &'a Node<'a, 'src>, parent, level| match n {
+            &mut |n: &'a Node<'a, 'src>, _, level| match n {
                 Node::Expr(Expr::Block { expr, .. }) => {
+                    scopes.push(Some(n));
                     let scopeid = ScopeId {
-                        parent: parent,
-                        owner: Some(n),
                         scopenum: scopenum,
                         isglobal: false,
                     };
                     symboltable.push(Scope {
                         scopeid: scopeid.clone(),
                         symbols: {
-                            let mut syms: Vec<Symbol<'a, 'src>> = Vec::new();
-                            let mut id: usize = 0;
+                            let mut syms: Vec<Symbol> = Vec::new();
                             for sym in expr {
-                                match gensym(sym, id, false, scopeid.clone()) {
-                                    Some(Ok(sym)) => {
-                                        syms.push(sym);
-                                        id += 1;
+                                match gensym(sym, definitions.len(), false, scopeid.clone()) {
+                                    Some(Ok(symentry)) => {
+                                        definitions.push(Some(sym));
+                                        syms.push(symentry);
                                     }
                                     Some(Err(e)) => errs.push(e),
                                     _ => (),
@@ -154,41 +151,43 @@ pub fn gensymtable<'a, 'src>(
                 }
                 _ if level == 0 => match gensym(
                     n,
-                    globid,
+                    definitions.len(),
                     true,
                     ScopeId {
-                        parent: None,
-                        owner: None,
-                        scopenum: globid,
+                        scopenum: 0,
                         isglobal: true,
                     },
                 ) {
                     Some(Ok(sym)) => {
-                        globid += 1;
+                        definitions.push(Some(n));
                         globalscopesyms.push(sym.clone());
                         if sym.kind == SymbolKind::Struct || sym.kind == SymbolKind::Enum {
-                            let methods: &[&'a Node<'a, 'src>] = match sym.ast.unwrap() {
+                            let methods: &[&'a Node<'a, 'src>] = match definitions[sym.id].unwrap()
+                            {
                                 Node::Stmt(Stmt::Struct { methods, .. }) => methods.as_ref(),
                                 Node::Stmt(Stmt::Enum { methods, .. }) => methods.as_ref(),
                                 _ => unreachable!(),
                             };
-                            let overloads: &[&'a Node<'a, 'src>] = match sym.ast.unwrap() {
+                            let overloads: &[&'a Node<'a, 'src>] = match definitions[sym.id]
+                                .unwrap()
+                            {
                                 Node::Stmt(Stmt::Struct { overloads, .. }) => overloads.as_ref(),
                                 Node::Stmt(Stmt::Enum { overloads, .. }) => overloads.as_ref(),
                                 _ => unreachable!(),
                             };
                             for method in methods {
                                 let scopeid = ScopeId {
-                                    parent: Some(sym.ast.unwrap()),
-                                    owner: Some(method),
-                                    scopenum: globid,
+                                    scopenum: scopenum,
                                     isglobal: false,
                                 };
-                                match gensym(method, 0, true, scopeid.clone()) {
-                                    Some(Ok(type_method)) => symboltable.push(Scope {
-                                        scopeid: scopeid,
-                                        symbols: vec![type_method],
-                                    }),
+                                match gensym(method, definitions.len(), true, scopeid.clone()) {
+                                    Some(Ok(type_method)) => {
+                                        definitions.push(Some(method));
+                                        symboltable.push(Scope {
+                                            scopeid: scopeid,
+                                            symbols: vec![type_method],
+                                        });
+                                    }
                                     Some(Err(e)) => errs.push(e),
                                     _ => unreachable!(),
                                 }
@@ -196,9 +195,7 @@ pub fn gensymtable<'a, 'src>(
 
                             for overload in overloads {
                                 let scopeid = ScopeId {
-                                    parent: Some(sym.ast.unwrap()),
-                                    owner: Some(overload),
-                                    scopenum: globid,
+                                    scopenum: scopenum,
                                     isglobal: false,
                                 };
                                 match gensym(overload, 0, true, scopeid.clone()) {
@@ -209,8 +206,6 @@ pub fn gensymtable<'a, 'src>(
                                         });
                                         scopenum += 1;
                                         let scopeid = ScopeId {
-                                            parent: Some(overload),
-                                            owner: None,
                                             scopenum: scopenum,
                                             isglobal: false,
                                         };
@@ -219,15 +214,19 @@ pub fn gensymtable<'a, 'src>(
                                             symbols: vec![
                                                 Symbol {
                                                     kind: SymbolKind::Parameter,
-                                                    ast: Some(overload),
-                                                    id: 0,
+                                                    id: {
+                                                        definitions.push(Some(overload));
+                                                        definitions.len()
+                                                    },
                                                     name: "self".to_string(),
                                                     scopeid: scopeid.clone(),
                                                 },
                                                 Symbol {
                                                     kind: SymbolKind::Parameter,
-                                                    ast: Some(overload),
-                                                    id: 1,
+                                                    id: {
+                                                        definitions.push(Some(overload));
+                                                        definitions.len()
+                                                    },
                                                     name: match overload {
                                                         Node::Stmt(Stmt::Overload {
                                                             othername,
@@ -247,16 +246,13 @@ pub fn gensymtable<'a, 'src>(
                             }
                         } else if sym.kind == SymbolKind::Function {
                             let scopeid = ScopeId {
-                                parent: Some(n),
-                                owner: None,
                                 scopenum: scopenum,
                                 isglobal: false,
                             };
                             symboltable.push(Scope {
                                 scopeid: scopeid.clone(),
                                 symbols: {
-                                    let mut parameters: Vec<Symbol<'a, 'src>> = Vec::new();
-                                    let mut i = 0;
+                                    let mut parameters: Vec<Symbol> = Vec::new();
                                     let args = match n {
                                         Node::Stmt(Stmt::FunctionDefinition {
                                             arguments, ..
@@ -265,14 +261,13 @@ pub fn gensymtable<'a, 'src>(
                                     };
 
                                     for arg in args {
+                                        definitions.push(Some(n));
                                         parameters.push(Symbol {
                                             kind: SymbolKind::Parameter,
-                                            ast: Some(n),
-                                            id: i,
+                                            id: definitions.len(),
                                             name: arg.0.to_string(),
                                             scopeid: scopeid.clone(),
                                         });
-                                        i += 1;
                                     }
 
                                     parameters
@@ -296,19 +291,18 @@ pub fn gensymtable<'a, 'src>(
         0,
         Scope {
             scopeid: ScopeId {
-                parent: None,
-                owner: None,
                 scopenum: 0,
                 isglobal: true,
             },
             symbols: globalscopesyms,
         },
     );
+    scopes.insert(0, None);
 
     if errs.len() != 0 {
         Err(errs)
     } else {
-        Ok(symboltable)
+        Ok((symboltable, definitions, scopes))
     }
 }
 
@@ -327,24 +321,25 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![Scope {
-                scopeid: scopeid.clone(),
-                symbols: vec![Symbol {
-                    kind: SymbolKind::Const,
-                    ast: Some(asts[0]),
-                    id: 0,
-                    name: "x".to_string(),
-                    scopeid: scopeid,
+            (
+                vec![Scope {
+                    scopeid: scopeid.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Const,
+                        id: 0,
+                        name: "x".to_string(),
+                        scopeid: scopeid,
+                    }],
                 }],
-            }]
+                vec![Some(asts[0])],
+                vec![None]
+            )
         );
     }
 
@@ -355,24 +350,25 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![Scope {
-                scopeid: scopeid.clone(),
-                symbols: vec![Symbol {
-                    kind: SymbolKind::Mut,
-                    ast: Some(asts[0]),
-                    id: 0,
-                    name: "x".to_string(),
-                    scopeid: scopeid
+            (
+                vec![Scope {
+                    scopeid: scopeid.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Mut,
+                        id: 0,
+                        name: "x".to_string(),
+                        scopeid: scopeid
+                    }],
                 }],
-            }]
+                vec![Some(asts[0])],
+                vec![None]
+            )
         );
     }
 
@@ -383,49 +379,47 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
-            parent: Some(asts[0]),
-            owner: None,
             scopenum: 1,
             isglobal: false,
         };
+        let fncbody = match asts[0] {
+            Node::Stmt(Stmt::FunctionDefinition { body, .. }) => Some(*body),
+            _ => unreachable!(),
+        };
         let scopeid3 = ScopeId {
-            parent: Some(asts[0]),
-            owner: match asts[0] {
-                Node::Stmt(Stmt::FunctionDefinition { body, .. }) => Some(body),
-                _ => unreachable!(),
-            },
             scopenum: 2,
             isglobal: false,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![
-                Scope {
-                    scopeid: scopeid.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Function,
-                        ast: Some(asts[0]),
-                        id: 0,
-                        name: "x".to_string(),
+            (
+                vec![
+                    Scope {
                         scopeid: scopeid.clone(),
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid2,
-                    symbols: Vec::new(),
-                },
-                Scope {
-                    scopeid: scopeid3,
-                    symbols: Vec::new(),
-                }
-            ],
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Function,
+                            id: 0,
+                            name: "x".to_string(),
+                            scopeid: scopeid.clone(),
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid2,
+                        symbols: Vec::new(),
+                    },
+                    Scope {
+                        scopeid: scopeid3,
+                        symbols: Vec::new(),
+                    }
+                ],
+                vec![Some(asts[0])],
+                vec![None, None, fncbody]
+            ),
         );
     }
 
@@ -436,24 +430,25 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![Scope {
-                scopeid: scopeid.clone(),
-                symbols: vec![Symbol {
-                    kind: SymbolKind::Struct,
-                    ast: Some(asts[0]),
-                    id: 0,
-                    name: "X".to_string(),
-                    scopeid: scopeid.clone()
-                },]
-            }]
+            (
+                vec![Scope {
+                    scopeid: scopeid.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Struct,
+                        id: 0,
+                        name: "X".to_string(),
+                        scopeid: scopeid.clone()
+                    },]
+                }],
+                vec![Some(asts[0])],
+                vec![None]
+            )
         );
     }
 
@@ -464,24 +459,25 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![Scope {
-                scopeid: scopeid.clone(),
-                symbols: vec![Symbol {
-                    kind: SymbolKind::Enum,
-                    ast: Some(asts[0]),
-                    id: 0,
-                    name: "X".to_string(),
+            (
+                vec![Scope {
                     scopeid: scopeid.clone(),
+                    symbols: vec![Symbol {
+                        kind: SymbolKind::Enum,
+                        id: 0,
+                        name: "X".to_string(),
+                        scopeid: scopeid.clone(),
+                    }],
                 }],
-            }]
+                vec![Some(asts[0])],
+                vec![None]
+            )
         );
     }
 
@@ -492,119 +488,122 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid1 = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
-            parent: match asts[1] {
-                Node::Stmt(Stmt::ExprStmt { stmt: n, .. }) => Some(n),
-                _ => unreachable!(),
-            },
-            owner: match asts[1] {
-                Node::Stmt(Stmt::ExprStmt {
-                    stmt: Node::Expr(Expr::If { then, .. }),
-                    ..
-                }) => Some(then),
-                _ => unreachable!(),
-            },
             scopenum: 1,
             isglobal: false,
         };
         let scopeid3 = ScopeId {
-            parent: match asts[1] {
-                Node::Stmt(Stmt::ExprStmt { stmt: n, .. }) => Some(n),
-                _ => unreachable!(),
-            },
-            owner: match asts[1] {
-                Node::Stmt(Stmt::ExprStmt {
-                    stmt: Node::Expr(Expr::If { elsebranch, .. }),
-                    ..
-                }) => Some(elsebranch.unwrap()),
-                _ => unreachable!(),
-            },
             scopenum: 2,
             isglobal: false,
         };
 
         assert_eq!(
-            symtable.as_ref().unwrap()[0],
+            symtable.as_ref().unwrap().1,
+            vec![
+                Some(asts[0]),
+                Some(match asts[1] {
+                    Node::Stmt(Stmt::ExprStmt {
+                        stmt: Node::Expr(Expr::If { then, .. }),
+                        ..
+                    }) => match then {
+                        Node::Expr(Expr::Block { expr, .. }) => expr[0],
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                }),
+                Some(match asts[1] {
+                    Node::Stmt(Stmt::ExprStmt {
+                        stmt: Node::Expr(Expr::If { then, .. }),
+                        ..
+                    }) => match then {
+                        Node::Expr(Expr::Block { expr, .. }) => expr[1],
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                }),
+                Some(match asts[1] {
+                    Node::Stmt(Stmt::ExprStmt {
+                        stmt: Node::Expr(Expr::If { elsebranch, .. }),
+                        ..
+                    }) => match elsebranch.unwrap() {
+                        Node::Expr(Expr::Block { expr, .. }) => expr[0],
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                })
+            ],
+            "Assertion #1 failed."
+        );
+        assert_eq!(
+            symtable.as_ref().unwrap().2,
+            vec![
+                None,
+                match asts[1] {
+                    Node::Stmt(Stmt::ExprStmt {
+                        stmt: Node::Expr(Expr::If { then, .. }),
+                        ..
+                    }) => Some(*then),
+                    _ => unreachable!(),
+                },
+                match asts[1] {
+                    Node::Stmt(Stmt::ExprStmt {
+                        stmt: Node::Expr(Expr::If { elsebranch, .. }),
+                        ..
+                    }) => Some(elsebranch.unwrap()),
+                    _ => unreachable!(),
+                }
+            ],
+            "Assertion #2 failed."
+        );
+        assert_eq!(
+            symtable.as_ref().unwrap().0[0],
             Scope {
                 scopeid: scopeid1.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Const,
-                    ast: Some(asts[0]),
                     id: 0,
                     name: "x".to_string(),
                     scopeid: scopeid1.clone(),
                 },],
             },
-            "Assertion #1 failed."
+            "Assertion #3 failed."
         );
         assert_eq!(
-            symtable.as_ref().unwrap()[1],
+            symtable.as_ref().unwrap().0[1],
             Scope {
                 scopeid: scopeid2.clone(),
                 symbols: vec![
                     Symbol {
                         kind: SymbolKind::Mut,
-                        ast: Some(match asts[1] {
-                            Node::Stmt(Stmt::ExprStmt {
-                                stmt: Node::Expr(Expr::If { then, .. }),
-                                ..
-                            }) => match then {
-                                Node::Expr(Expr::Block { expr, .. }) => expr[0],
-                                _ => unreachable!(),
-                            },
-                            _ => unreachable!(),
-                        }),
-                        id: 0,
+                        id: 1,
                         name: "y".to_string(),
                         scopeid: scopeid2.clone(),
                     },
                     Symbol {
                         kind: SymbolKind::Const,
-                        ast: Some(match asts[1] {
-                            Node::Stmt(Stmt::ExprStmt {
-                                stmt: Node::Expr(Expr::If { then, .. }),
-                                ..
-                            }) => match then {
-                                Node::Expr(Expr::Block { expr, .. }) => expr[1],
-                                _ => unreachable!(),
-                            },
-                            _ => unreachable!(),
-                        }),
-                        id: 1,
+                        id: 2,
                         name: "z".to_string(),
                         scopeid: scopeid2.clone(),
                     },
                 ],
             },
-            "Assertion #2 failed."
+            "Assertion #4 failed."
         );
         assert_eq!(
-            symtable.as_ref().unwrap()[2],
+            symtable.as_ref().unwrap().0[2],
             Scope {
                 scopeid: scopeid3.clone(),
                 symbols: vec![Symbol {
                     kind: SymbolKind::Const,
-                    ast: Some(match asts[1] {
-                        Node::Stmt(Stmt::ExprStmt {
-                            stmt: Node::Expr(Expr::If { elsebranch, .. }),
-                            ..
-                        }) => match elsebranch.unwrap() {
-                            Node::Expr(Expr::Block { expr, .. }) => expr[0],
-                            _ => unreachable!(),
-                        },
-                        _ => unreachable!(),
-                    }),
-                    id: 0,
+                    id: 3,
                     name: "t".to_string(),
                     scopeid: scopeid3.clone(),
                 },],
             },
-            "Assertion #3 failed."
+            "Assertion #5 failed."
         );
     }
 
@@ -615,67 +614,67 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid1 = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
-            parent: Some(asts[0]),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
-                _ => unreachable!(),
-            }),
             scopenum: 1,
             isglobal: false,
         };
         let scopeid3 = ScopeId {
-            parent: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
-                _ => unreachable!(),
-            }),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { methods, .. }) => match methods[0] {
-                    Node::Stmt(Stmt::FunctionDefinition { body, .. }) => body,
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            }),
-            scopenum: 1,
+            scopenum: 2,
             isglobal: false,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![
-                Scope {
-                    scopeid: scopeid1.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Struct,
-                        ast: Some(asts[0]),
-                        id: 0,
-                        name: "X".to_string(),
-                        scopeid: scopeid1,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid2.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Function,
-                        ast: Some(match asts[0] {
-                            Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
+            (
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Struct,
+                            id: 0,
+                            name: "X".to_string(),
+                            scopeid: scopeid1,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Function,
+                            id: 1,
+                            name: "x".to_string(),
+                            scopeid: scopeid2,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: Vec::new(),
+                    }
+                ],
+                vec![
+                    Some(asts[0]),
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
+                        _ => unreachable!(),
+                    })
+                ],
+                vec![
+                    None,
+                    match asts[0] {
+                        Node::Stmt(Stmt::Struct { methods, .. }) => Some(methods[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Struct { methods, .. }) => match methods[0] {
+                            Node::Stmt(Stmt::FunctionDefinition { body, .. }) => Some(body),
                             _ => unreachable!(),
-                        }),
-                        id: 0,
-                        name: "x".to_string(),
-                        scopeid: scopeid2,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid3.clone(),
-                    symbols: Vec::new(),
-                }
-            ]
+                        },
+                        _ => unreachable!(),
+                    }
+                ]
+            )
         );
     }
 
@@ -686,101 +685,97 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid1 = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
-            parent: Some(asts[0]),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
-                _ => unreachable!(),
-            }),
             scopenum: 1,
             isglobal: false,
         };
         let scopeid3 = ScopeId {
-            parent: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
-                _ => unreachable!(),
-            }),
-            owner: None,
             scopenum: 2,
             isglobal: false,
         };
         let scopeid4 = ScopeId {
-            parent: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
-                _ => unreachable!(),
-            }),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Struct { overloads, .. }) => match overloads[0] {
-                    Node::Stmt(Stmt::Overload { block, .. }) => block,
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            }),
             scopenum: 3,
             isglobal: false,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![
-                Scope {
-                    scopeid: scopeid1.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Struct,
-                        ast: Some(asts[0]),
-                        id: 0,
-                        name: "X".to_string(),
-                        scopeid: scopeid1,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid2.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Overload,
-                        ast: Some(match asts[0] {
-                            Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
-                            _ => unreachable!(),
-                        }),
-                        id: 0,
-                        name: "operator+".to_string(),
-                        scopeid: scopeid2,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid3.clone(),
-                    symbols: vec![
-                        Symbol {
-                            kind: SymbolKind::Parameter,
-                            ast: Some(match asts[0] {
-                                Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
-                                _ => unreachable!(),
-                            }),
+            (
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Struct,
                             id: 0,
-                            name: "self".to_string(),
-                            scopeid: scopeid3.clone(),
-                        },
-                        Symbol {
-                            kind: SymbolKind::Parameter,
-                            ast: Some(match asts[0] {
-                                Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
-                                _ => unreachable!(),
-                            }),
+                            name: "X".to_string(),
+                            scopeid: scopeid1,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Overload,
                             id: 1,
-                            name: "other".to_string(),
-                            scopeid: scopeid3,
-                        }
-                    ],
-                },
-                Scope {
-                    scopeid: scopeid4.clone(),
-                    symbols: Vec::new(),
-                }
-            ]
+                            name: "operator+".to_string(),
+                            scopeid: scopeid2,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: vec![
+                            Symbol {
+                                kind: SymbolKind::Parameter,
+                                id: 2,
+                                name: "self".to_string(),
+                                scopeid: scopeid3.clone(),
+                            },
+                            Symbol {
+                                kind: SymbolKind::Parameter,
+                                id: 3,
+                                name: "other".to_string(),
+                                scopeid: scopeid3,
+                            }
+                        ],
+                    },
+                    Scope {
+                        scopeid: scopeid4.clone(),
+                        symbols: Vec::new(),
+                    }
+                ],
+                vec![
+                    Some(asts[0]),
+                    match asts[0] {
+                        Node::Stmt(Stmt::Struct { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Struct { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Struct { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    }
+                ],
+                vec![
+                    None,
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
+                        _ => unreachable!(),
+                    }),
+                    None,
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Struct { overloads, .. }) => match overloads[0] {
+                            Node::Stmt(Stmt::Overload { block, .. }) => block,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }),
+                ],
+            )
         );
     }
 
@@ -791,67 +786,67 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid1 = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
-            parent: Some(asts[0]),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
-                _ => unreachable!(),
-            }),
             scopenum: 1,
             isglobal: false,
         };
         let scopeid3 = ScopeId {
-            parent: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
-                _ => unreachable!(),
-            }),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { methods, .. }) => match methods[0] {
-                    Node::Stmt(Stmt::FunctionDefinition { body, .. }) => body,
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            }),
             scopenum: 1,
             isglobal: false,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![
-                Scope {
-                    scopeid: scopeid1.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Enum,
-                        ast: Some(asts[0]),
-                        id: 0,
-                        name: "X".to_string(),
-                        scopeid: scopeid1,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid2.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Function,
-                        ast: Some(match asts[0] {
-                            Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
+            (
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Enum,
+                            id: 0,
+                            name: "X".to_string(),
+                            scopeid: scopeid1,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Function,
+                            id: 1,
+                            name: "x".to_string(),
+                            scopeid: scopeid2,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: Vec::new(),
+                    }
+                ],
+                vec![
+                    Some(asts[0]),
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
+                        _ => unreachable!(),
+                    })
+                ],
+                vec![
+                    None,
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { methods, .. }) => Some(methods[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { methods, .. }) => match methods[0] {
+                            Node::Stmt(Stmt::FunctionDefinition { body, .. }) => Some(body),
                             _ => unreachable!(),
-                        }),
-                        id: 0,
-                        name: "x".to_string(),
-                        scopeid: scopeid2,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid3.clone(),
-                    symbols: Vec::new(),
-                }
-            ]
+                        },
+                        _ => unreachable!(),
+                    }
+                ]
+            )
         );
     }
 
@@ -862,101 +857,100 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let symtable = gensymtable(&asts);
         let scopeid1 = ScopeId {
-            parent: None,
-            owner: None,
             scopenum: 0,
             isglobal: true,
         };
         let scopeid2 = ScopeId {
-            parent: Some(asts[0]),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
-                _ => unreachable!(),
-            }),
             scopenum: 1,
             isglobal: false,
         };
         let scopeid3 = ScopeId {
-            parent: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
-                _ => unreachable!(),
-            }),
-            owner: None,
             scopenum: 2,
             isglobal: false,
         };
         let scopeid4 = ScopeId {
-            parent: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
-                _ => unreachable!(),
-            }),
-            owner: Some(match asts[0] {
-                Node::Stmt(Stmt::Enum { overloads, .. }) => match overloads[0] {
-                    Node::Stmt(Stmt::Overload { block, .. }) => block,
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            }),
             scopenum: 3,
             isglobal: false,
         };
 
         assert_eq!(
             symtable.unwrap(),
-            vec![
-                Scope {
-                    scopeid: scopeid1.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Enum,
-                        ast: Some(asts[0]),
-                        id: 0,
-                        name: "X".to_string(),
-                        scopeid: scopeid1,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid2.clone(),
-                    symbols: vec![Symbol {
-                        kind: SymbolKind::Overload,
-                        ast: Some(match asts[0] {
-                            Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
-                            _ => unreachable!(),
-                        }),
-                        id: 0,
-                        name: "operator+".to_string(),
-                        scopeid: scopeid2,
-                    }],
-                },
-                Scope {
-                    scopeid: scopeid3.clone(),
-                    symbols: vec![
-                        Symbol {
-                            kind: SymbolKind::Parameter,
-                            ast: Some(match asts[0] {
-                                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
-                                _ => unreachable!(),
-                            }),
+            (
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Enum,
                             id: 0,
-                            name: "self".to_string(),
-                            scopeid: scopeid3.clone(),
-                        },
-                        Symbol {
-                            kind: SymbolKind::Parameter,
-                            ast: Some(match asts[0] {
-                                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads[0],
-                                _ => unreachable!(),
-                            }),
+                            name: "X".to_string(),
+                            scopeid: scopeid1,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Overload,
                             id: 1,
-                            name: "other".to_string(),
-                            scopeid: scopeid3,
-                        }
-                    ],
-                },
-                Scope {
-                    scopeid: scopeid4.clone(),
-                    symbols: Vec::new(),
-                }
-            ]
+                            name: "operator+".to_string(),
+                            scopeid: scopeid2,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: vec![
+                            Symbol {
+                                kind: SymbolKind::Parameter,
+                                id: 2,
+                                name: "self".to_string(),
+                                scopeid: scopeid3.clone(),
+                            },
+                            Symbol {
+                                kind: SymbolKind::Parameter,
+                                id: 3,
+                                name: "other".to_string(),
+                                scopeid: scopeid3,
+                            }
+                        ],
+                    },
+                    Scope {
+                        scopeid: scopeid4.clone(),
+                        symbols: Vec::new(),
+                    }
+                ],
+                vec![
+                    Some(asts[0]),
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    }
+                ],
+                vec![
+                    None,
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => match overloads[0] {
+                            Node::Stmt(Stmt::Overload { block, .. }) => Some(block),
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }
+                ]
+            )
         );
     }
 }
