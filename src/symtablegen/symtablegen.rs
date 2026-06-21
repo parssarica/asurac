@@ -115,7 +115,6 @@ pub fn gensymtable<'a, 'src>(
     Vec<(SymbolTableError, CodePlace)>,
 > {
     let mut symboltable: Vec<Scope> = Vec::new();
-    let mut scopenum = 1;
     let mut errs: Vec<(SymbolTableError, CodePlace)> = Vec::new();
     let mut globalscopesyms: Vec<Symbol> = Vec::new();
     let mut definitions: Vec<Option<&'a Node<'a, 'src>>> = Vec::new();
@@ -125,11 +124,11 @@ pub fn gensymtable<'a, 'src>(
         ast.travel(
             &mut |n: &'a Node<'a, 'src>, _, level| match n {
                 Node::Expr(Expr::Block { expr, .. }) => {
-                    scopes.push(Some(n));
                     let scopeid = ScopeId {
-                        scopenum: scopenum,
+                        scopenum: scopes.len() + 1,
                         isglobal: false,
                     };
+                    scopes.push(Some(n));
                     symboltable.push(Scope {
                         scopeid: scopeid.clone(),
                         symbols: {
@@ -147,7 +146,6 @@ pub fn gensymtable<'a, 'src>(
                             syms
                         },
                     });
-                    scopenum += 1;
                 }
                 _ if level == 0 => match gensym(
                     n,
@@ -177,7 +175,7 @@ pub fn gensymtable<'a, 'src>(
                             };
                             for method in methods {
                                 let scopeid = ScopeId {
-                                    scopenum: scopenum,
+                                    scopenum: scopes.len() + 1,
                                     isglobal: false,
                                 };
                                 match gensym(method, definitions.len(), true, scopeid.clone()) {
@@ -191,22 +189,24 @@ pub fn gensymtable<'a, 'src>(
                                     Some(Err(e)) => errs.push(e),
                                     _ => unreachable!(),
                                 }
+                                scopes.push(Some(method));
                             }
 
                             for overload in overloads {
                                 let scopeid = ScopeId {
-                                    scopenum: scopenum,
+                                    scopenum: scopes.len() + 1,
                                     isglobal: false,
                                 };
-                                match gensym(overload, 0, true, scopeid.clone()) {
+                                match gensym(overload, definitions.len(), true, scopeid.clone()) {
                                     Some(Ok(type_overload)) => {
+                                        scopes.push(Some(overload));
+                                        definitions.push(Some(overload));
                                         symboltable.push(Scope {
                                             scopeid: scopeid,
                                             symbols: vec![type_overload],
                                         });
-                                        scopenum += 1;
                                         let scopeid = ScopeId {
-                                            scopenum: scopenum,
+                                            scopenum: scopes.len() + 1,
                                             isglobal: false,
                                         };
                                         symboltable.push(Scope {
@@ -216,7 +216,7 @@ pub fn gensymtable<'a, 'src>(
                                                     kind: SymbolKind::Parameter,
                                                     id: {
                                                         definitions.push(Some(overload));
-                                                        definitions.len()
+                                                        definitions.len() - 1
                                                     },
                                                     name: "self".to_string(),
                                                     scopeid: scopeid.clone(),
@@ -225,7 +225,7 @@ pub fn gensymtable<'a, 'src>(
                                                     kind: SymbolKind::Parameter,
                                                     id: {
                                                         definitions.push(Some(overload));
-                                                        definitions.len()
+                                                        definitions.len() - 1
                                                     },
                                                     name: match overload {
                                                         Node::Stmt(Stmt::Overload {
@@ -238,7 +238,7 @@ pub fn gensymtable<'a, 'src>(
                                                 },
                                             ],
                                         });
-                                        scopenum += 1;
+                                        scopes.push(Some(overload));
                                     }
                                     Some(Err(e)) => errs.push(e),
                                     _ => unreachable!(),
@@ -246,9 +246,10 @@ pub fn gensymtable<'a, 'src>(
                             }
                         } else if sym.kind == SymbolKind::Function {
                             let scopeid = ScopeId {
-                                scopenum: scopenum,
+                                scopenum: scopes.len() + 1,
                                 isglobal: false,
                             };
+                            scopes.push(Some(n));
                             symboltable.push(Scope {
                                 scopeid: scopeid.clone(),
                                 symbols: {
@@ -273,7 +274,6 @@ pub fn gensymtable<'a, 'src>(
                                     parameters
                                 },
                             });
-                            scopenum += 1;
                         }
                     }
                     Some(Err(e)) => errs.push(e),
@@ -418,7 +418,7 @@ mod tests {
                     }
                 ],
                 vec![Some(asts[0])],
-                vec![None, None, fncbody]
+                vec![None, Some(asts[0]), fncbody]
             ),
         );
     }
@@ -766,7 +766,10 @@ mod tests {
                         Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
                         _ => unreachable!(),
                     }),
-                    None,
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Struct { overloads, .. }) => overloads[0],
+                        _ => unreachable!(),
+                    }),
                     Some(match asts[0] {
                         Node::Stmt(Stmt::Struct { overloads, .. }) => match overloads[0] {
                             Node::Stmt(Stmt::Overload { block, .. }) => block,
@@ -794,7 +797,7 @@ mod tests {
             isglobal: false,
         };
         let scopeid3 = ScopeId {
-            scopenum: 1,
+            scopenum: 2,
             isglobal: false,
         };
 

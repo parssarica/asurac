@@ -79,10 +79,7 @@ pub enum HirExpr<'hir, 'src> {
     StrLiteral(Cow<'src, [u8]>),
     Boolean(bool),
     CharLiteral(u8),
-    Variable {
-        scopenum: usize,
-        symbolnum: usize,
-    },
+    Variable(usize),
     Tuple(Vec<&'hir HirNode<'hir, 'src>>),
     Assign {
         lhs: &'hir HirNode<'hir, 'src>,
@@ -324,8 +321,6 @@ fn lower_type<'ast, 'hir, 'src, 'sym>(
 
 fn findsym<'sym, 'ast, 'hir, 'src>(
     symtable: &'sym mut Vec<Scope>,
-    definitions: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
-    scopes: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
     varname: &'src str,
     level: usize,
     pos: CodePlace
@@ -386,12 +381,9 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
             pos: *pos,
         }),
         Node::Expr(Expr::Ident { expr, pos }) => {
-            let sym = findsym(symtable, definitions, scopes, expr, level, *pos)?.0;
+            let sym = findsym(symtable, expr, level, *pos)?.0;
             arena.alloc(HirNode::Expr {
-                expr: HirExpr::Variable {
-                    scopenum: sym.scopeid.scopenum,
-                    symbolnum: sym.id,
-                },
+                expr: HirExpr::Variable(sym.id),
                 pos: *pos,
             })
         }
@@ -661,7 +653,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                 name: variable.to_string(),
                 scopeid: scope.scopeid.clone(),
             });
-            let (varsym, varsymscopeid) = findsym(symtable, definitions, scopes, variable, level, *pos)?;
+            let varsym = findsym(symtable, variable, level, *pos)?.0;
             let varsymsymid = varsym.id;
             arena.alloc(HirNode::Stmt {
                 stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
@@ -669,13 +661,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                         arena.alloc(HirNode::Stmt {
                             stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
                                 expr: HirExpr::Assign {
-                                    lhs: arena.alloc(HirNode::Expr { expr: HirExpr::Variable {scopenum: varsymscopeid, symbolnum: varsymsymid}, pos: *pos }),
+                                    lhs: arena.alloc(HirNode::Expr { expr: HirExpr::Variable(varsymsymid), pos: *pos }),
                                     rhs: arena.alloc(HirNode::Expr {
                                         expr: HirExpr::Call {
                                         func: arena.alloc(HirNode::Expr {
                                             expr: HirExpr::Member {
                                                 obj: arena.alloc(HirNode::Expr {
-                                                        expr: HirExpr::Variable {scopenum: varsymscopeid, symbolnum: varsymsymid},
+                                                        expr: HirExpr::Variable(varsymsymid),
                                                         pos: *pos,
                                                     }),
                                                 field: "next",
@@ -698,7 +690,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                                     expr: HirExpr::Binary {
                                     op: "!=".to_string(),
                                     left: arena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable {scopenum: varsymscopeid, symbolnum: varsymsymid},
+                                        expr: HirExpr::Variable(varsymsymid),
                                         pos: *pos,
                                     }),
                                     right: arena.alloc(HirNode::Expr {
@@ -724,13 +716,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym>(
                                                     arena.alloc(HirNode::Stmt {
                                                         stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
                                                             expr: HirExpr::Assign {
-                                                                lhs: arena.alloc(HirNode::Expr { expr: HirExpr::Variable {scopenum: varsymscopeid, symbolnum: varsymsymid}, pos: *pos },),
+                                                                lhs: arena.alloc(HirNode::Expr { expr: HirExpr::Variable(varsymsymid), pos: *pos },),
                                                                 rhs: arena.alloc(HirNode::Expr {
                                                                     expr: HirExpr::Call {
                                                                         func: arena.alloc(HirNode::Expr {
                                                                             expr: HirExpr::Member {
                                                                                 obj: arena.alloc(HirNode::Expr {
-                                                                                    expr: HirExpr::Variable {scopenum: varsymscopeid, symbolnum: varsymsymid},
+                                                                                    expr: HirExpr::Variable(varsymsymid),
                                                                                     pos: *pos,
                                                                                 }),
                                                                                 field: "next",
@@ -1072,7 +1064,7 @@ mod tests {
                             pos: CodePlace::new(1, 28),
                         },
                         value: Some(hirarena.alloc(HirNode::Expr {
-                            expr: HirExpr::Variable {scopenum: 0, symbolnum: 0},
+                            expr: HirExpr::Variable(0),
                             pos: CodePlace::new(1, 34),
                         })),
                         ispublic: false,
@@ -1288,7 +1280,7 @@ mod tests {
                             stmt: HirStmt::ExprStmt(hirarena.alloc(HirNode::Expr {
                                 expr: HirExpr::Assign {
                                     lhs: hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable {scopenum: 1, symbolnum: 0},
+                                        expr: HirExpr::Variable(0),
                                         pos: CodePlace::new(1, 18)
                                     }),
                                     rhs: hirarena.alloc(HirNode::Expr {
@@ -1463,10 +1455,7 @@ mod tests {
                                             pos: CodePlace::new(1, 53),
                                         },
                                         value: Some(hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Variable {
-                                                scopenum: 2,
-                                                symbolnum: 1,
-                                            },
+                                            expr: HirExpr::Variable(3),
                                             pos: CodePlace::new(1, 57),
                                         })),
                                         ispublic: false
@@ -1601,10 +1590,7 @@ mod tests {
                                 stmt: HirStmt::ExprStmt(hirarena.alloc(HirNode::Expr {
                                     expr: HirExpr::Assign {
                                         lhs: hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Variable {
-                                                scopenum: 0,
-                                                symbolnum: 0,
-                                            },
+                                            expr: HirExpr::Variable(0),
                                             pos: CodePlace::new(1, 17)
                                         }),
                                         rhs: hirarena.alloc(HirNode::Expr {
@@ -1622,10 +1608,7 @@ mod tests {
                                         expr: HirExpr::Binary {
                                             op: "<=".to_string(),
                                             left: hirarena.alloc(HirNode::Expr {
-                                                expr: HirExpr::Variable {
-                                                    scopenum: 0,
-                                                    symbolnum: 0,
-                                                },
+                                                expr: HirExpr::Variable(0),
                                                 pos: CodePlace::new(1, 24)
                                             }),
                                             right: hirarena.alloc(HirNode::Expr {
@@ -1641,10 +1624,7 @@ mod tests {
                                                 HirNode::Expr {
                                                     expr: HirExpr::Assign {
                                                         lhs: hirarena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Variable{
-                                                                scopenum: 0,
-                                                                symbolnum: 0,
-                                                            },
+                                                            expr: HirExpr::Variable(0),
                                                             pos: CodePlace::new(1, 34)
                                                         }),
                                                         rhs: hirarena.alloc(HirNode::Expr {
@@ -1652,10 +1632,7 @@ mod tests {
                                                                 op: "+".to_string(),
                                                                 left: hirarena.alloc(
                                                                     HirNode::Expr {
-                                                                        expr: HirExpr::Variable {
-                                                                            scopenum: 0,
-                                                                            symbolnum: 0
-                                                                        },
+                                                                        expr: HirExpr::Variable(0),
                                                                         pos: CodePlace::new(1, 34)
                                                                     }
                                                                 ),
@@ -1733,19 +1710,13 @@ mod tests {
                                                         HirNode::Expr {
                                                             expr: HirExpr::Assign {
                                                                 lhs: hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Variable {
-                                                                        scopenum: 0,
-                                                                        symbolnum: 0,
-                                                                    },
+                                                                    expr: HirExpr::Variable(0),
                                                                     pos: CodePlace::new(1, 24)
                                                                 }),
                                                                 rhs: hirarena.alloc(HirNode::Expr {
                                                                     expr: HirExpr::Binary {
                                                                         op: "+".to_string(),
-                                                                        left: hirarena.alloc(HirNode::Expr {expr: HirExpr::Variable {
-                                                                            scopenum: 0,
-                                                                            symbolnum: 0,
-                                                                        }, pos: CodePlace::new(1, 24)}),
+                                                                        left: hirarena.alloc(HirNode::Expr {expr: HirExpr::Variable(0), pos: CodePlace::new(1, 24)}),
                                                                         right: hirarena.alloc(HirNode::Expr {expr: HirExpr::Number(1), pos: CodePlace::new(1, 29) }),
                                                                     },
                                                                     pos: CodePlace::new(1, 29)
@@ -1774,19 +1745,13 @@ mod tests {
                                                         HirNode::Expr {
                                                             expr: HirExpr::Assign {
                                                                 lhs: hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Variable {
-                                                                        scopenum: 0,
-                                                                        symbolnum: 0
-                                                                    },
+                                                                    expr: HirExpr::Variable(0),
                                                                     pos: CodePlace::new(1, 24)
                                                                 }),
                                                                 rhs: hirarena.alloc(HirNode::Expr {
                                                                     expr: HirExpr::Binary {
                                                                         op: "+".to_string(),
-                                                                        left: hirarena.alloc(HirNode::Expr {expr: HirExpr::Variable {
-                                                                            scopenum: 0,
-                                                                            symbolnum: 0,
-                                                                        }, pos: CodePlace::new(1, 24)}),
+                                                                        left: hirarena.alloc(HirNode::Expr {expr: HirExpr::Variable(0), pos: CodePlace::new(1, 24)}),
                                                                         right: hirarena.alloc(HirNode::Expr {expr: HirExpr::Number(1), pos: CodePlace::new(1, 29) }),
                                                                     },
                                                                     pos: CodePlace::new(1, 29)
@@ -1827,10 +1792,7 @@ mod tests {
                                                         HirNode::Expr {
                                                             expr: HirExpr::Assign {
                                                                 lhs: hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Variable {
-                                                                        scopenum: 0,
-                                                                        symbolnum: 1,
-                                                                    },
+                                                                    expr: HirExpr::Variable(2),
                                                                     pos: CodePlace::new(1, 21)
                                                                 }),
                                                                 rhs: hirarena.alloc(HirNode::Expr {
@@ -1838,10 +1800,7 @@ mod tests {
                                                                         func: hirarena.alloc(HirNode::Expr {
                                                                             expr: HirExpr::Member {
                                                                                 obj: hirarena.alloc(HirNode::Expr {
-                                                                                    expr: HirExpr::Variable {
-                                                                                        scopenum: 0,
-                                                                                        symbolnum: 1
-                                                                                    },
+                                                                                    expr: HirExpr::Variable(2),
                                                                                     pos: CodePlace::new(1, 21)
                                                                                 }),
                                                                                 field: "next",
@@ -1887,10 +1846,7 @@ mod tests {
                                     expr: HirExpr::Binary {
                                         op: "!=".to_string(),
                                         left: hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Variable {
-                                                scopenum: 0,
-                                                symbolnum: 1,
-                                            },
+                                            expr: HirExpr::Variable(2),
                                             pos: CodePlace::new(1, 21),
                                         }),
                                         right: hirarena.alloc(HirNode::Expr {
@@ -2044,10 +2000,7 @@ mod tests {
                     value: Some(hirarena.alloc(HirNode::Expr {
                         expr: HirExpr::Move(hirarena.alloc(HirNode::Expr {
                         expr: HirExpr::Dereference(hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Variable {
-                            scopenum: 0,
-                            symbolnum: 0,
-                        },
+                        expr: HirExpr::Variable(0),
                         pos: CodePlace::new(1, 52),
                     })),
                         pos: CodePlace::new(1, 51),
@@ -2099,10 +2052,7 @@ mod tests {
                             obj: hirarena.alloc(HirNode::Expr {
                                 expr: HirExpr::Member {
                                     obj: hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable {
-                                            scopenum: 0,
-                                            symbolnum: 0,
-                                        },
+                                        expr: HirExpr::Variable(0),
                                         pos: CodePlace::new(1, 34),
                                     }),
                                     field: "bits",
@@ -2159,10 +2109,7 @@ mod tests {
                 stmt: HirStmt::ExprStmt(hirarena.alloc(HirNode::Expr {
                             expr: HirExpr::Call {
                                 func: hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Variable {
-                                        scopenum: 0,
-                                        symbolnum: 0,
-                                    },
+                                    expr: HirExpr::Variable(0),
                                     pos: CodePlace::new(1, 17),
                                 }),
                                 args: vec![hirarena.alloc(HirNode::Expr {
