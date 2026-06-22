@@ -4,16 +4,6 @@ pub struct Container generic T {
     pub id: i32;
     pub payload: T;
     pub data: vec<string>;
-
-    pub fn update_payload(self*, new_val: T) {
-        self->payload = new_val;
-        self->data.push("Payload Updated");
-    }
-
-    pub fn log_external(self*, item: U) -> bool generic U: string, i32 {
-        self->data.push("Logged external value");
-        return true;
-    }
 }
 
 fn process_registry(id: i32) -> result<Container<string>*, i32> {
@@ -30,74 +20,67 @@ fn process_registry(id: i32) -> result<Container<string>*, i32> {
 fn main() -> i32 {
     const STDOUT: i32 = 1;
 
-    // --- 1. GENERICS & CUSTOM ITERATORS ---
-    mut int_box: Container<i32> = Container<i32> {
-        id: 1,
-        payload: 100,
-        data: new vec<string>
-    };
-    defer free int_box.data;
-
-    int_box.update_payload(200);
-
-    // Initializing our custom Iterator
-    mut my_range: util.RangeIterator = util.RangeIterator {
-        current: 0,
-        max: 3
-    };
-
-    // USING THE CUSTOM ITERATOR WITH FOREACH
-    // The compiler checks for 'pub fn next(self*) -> RangeIterator*?'
-    // During each step, 'step' holds the unwrapped 'RangeIterator*' pointer
-    foreach (step: util.RangeIterator* in my_range) {
-        printfln("Custom iterator current val: %d", step->current);
-    }
-
-    // --- 2. STANDARD LOOPS ---
-    mut counter: i32 = 0;
-    while (counter < 2) {
-        counter++;
-    }
-
-    const numbers: [3]i32 = [10, 20, 30];
-    foreach (n: i32 in numbers) {
-        printfln("Built-in foreach item: %d", n);
-    }
-
-    for (mut i: i32 = 0; i < 3; i++;) {}
-
-    // --- 3. MEMORY MANAGEMENT & METHODS ---
-    mut box: Container<string>* = !process_registry(101); 
+    // --- 1. OPTIONAL & RESULT BUILT-IN METHODS ---
+    const state_opt: util.State? = util.get_initial_state(true);
     
-    mut owner: Container<string>* = move box; 
+    // Using .is_some() and .is_null() on an Optional type
+    if (state_opt.is_some()) {
+        println("The optional has a value inside!");
+    }
+    if (state_opt.is_null()) {
+        println("This will not print because state_opt is not null.");
+    }
+
+    const registry_res: result<Container<string>*, i32> = process_registry(-5);
+
+    // Using .is_fail() and .is_ok() on a Result type
+    if (registry_res.is_fail()) {
+        println("Registry processing failed safely.");
+    }
+    if (registry_res.is_ok()) {
+        println("This won't print because we passed a negative ID.");
+    }
+
+    // --- 2. LOOPS & ITERATORS ---
+    mut my_range: util.RangeIterator = util.RangeIterator { current: 0, max: 2 };
+    foreach (step: util.RangeIterator* in my_range) {
+        printfln("Range item: %d", step->current);
+    }
+
+    mut counter: i32 = 0;
+    while (counter < 1) { counter++; }
+    for (mut i: i32 = 0; i < 1; i++;) {}
+
+    // --- 3. MEMORY MANAGEMENT ---
+    // Safely handling the known failure from earlier using attempt
+    mut owner: Container<string>* = attempt registry_res {
+        value(v) => v,
+        fail(e)  => {
+            printfln("Fallback activation due to error: %d", e);
+            yield new Container<string> { id: 0, payload: "Fallback", data: new vec<string> };
+        }
+    };
     defer {
-        free owner->data; 
-        free owner;       
+        free owner->data;
+        free owner;
     }
 
     mut temp_point: util.Point* = local new util.Point { x: 5, y: 10 };
-    temp_point->shift_x(10); 
+    temp_point->shift_x(10);
 
     // --- 4. SAFETY & BRANCHING ---
-    const state_opt: util.State? = util.get_initial_state(true);
-    const current_state: util.State = attempt (state_opt) {
-        value(s) => s,
-        null     => { yield util.State.OFF; }
-    };
-
+    const current_state: util.State = state_opt value or default util.State.OFF;
     const checked_val: f32 = current_state.process_value(55.5);
 
-    const forced: string = owner->data.get(0) or panic "Critical OOB";
-    const fallback: string = owner->data.get(99) or default "None";
+    const forced: string = if (owner->id == 0) { "Fallback Active" } else { "Valid Container" };
 
-    const is_valid: bool = if (owner->id > 100) { true } else { false };
-
-    // --- 5. OPERATORS & SYSCALLS ---
+    // --- 5. OPERATORS, GENERICS & SYSCALLS ---
     const p1: util.Point = util.Point { x: 1, y: 1 };
     const p2: util.Point = util.Point { x: 2, y: 2 };
-    const p3: util.Point = p1 + p2; 
+    const p3: util.Point = p1 + p2;
 
-    syscall(1, STDOUT, "Asura Iterators Complete.\n", 26);
+    const max_val: i32 = util.max(10, 20);
 
+    syscall(1, STDOUT, "Asura Primitive Methods Finalized.\n", 34);
     return 0;
 }
