@@ -237,7 +237,15 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
                 generictype
                     .iter()
                     .map(|x| {
-                        let lowered = lower_type(arena, &*x, symtable, definitions, scopes, hirdefinitions, hirscopes);
+                        let lowered = lower_type(
+                            arena,
+                            &*x,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                        );
                         if lowered.is_err() {
                             errs.extend(lowered.as_ref().unwrap_err().iter().copied());
                             None
@@ -255,7 +263,15 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             ty: tys
                 .iter()
                 .map(|x| {
-                    let lowered = lower_type(arena, &*x, symtable, definitions, scopes, hirdefinitions, hirscopes);
+                    let lowered = lower_type(
+                        arena,
+                        &*x,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                    );
                     if lowered.is_err() {
                         errs.extend(lowered.as_ref().unwrap_err().iter().copied());
                         None
@@ -271,13 +287,30 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
         Type::Array { size, arrtype, pos } => HirType::Array {
             size: {
                 if let Some(s) = size {
-                    Some(lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, 0)?)
+                    Some(lowertohir(
+                        arena,
+                        s,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        0,
+                    )?)
                 } else {
                     None
                 }
             },
             arrtype: {
-                let lowered = lower_type(arena, arrtype, symtable, definitions, scopes, hirdefinitions, hirscopes);
+                let lowered = lower_type(
+                    arena,
+                    arrtype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                );
                 if lowered.is_ok() {
                     Box::new(lowered.unwrap())
                 } else {
@@ -288,11 +321,27 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             pos: *pos,
         },
         Type::Slice { slicetype, pos } => HirType::Slice {
-            slicetype: Box::new(lower_type(arena, slicetype, symtable, definitions, scopes, hirdefinitions, hirscopes)?),
+            slicetype: Box::new(lower_type(
+                arena,
+                slicetype,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+            )?),
             pos: *pos,
         },
         Type::Pointer { ty: pointedty, pos } => HirType::Pointer {
-            ty: Box::new(lower_type(arena, pointedty, symtable, definitions, scopes, hirdefinitions, hirscopes)?),
+            ty: Box::new(lower_type(
+                arena,
+                pointedty,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+            )?),
             pos: *pos,
         },
         Type::Module {
@@ -300,7 +349,15 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             modfield,
             pos,
         } => HirType::Module {
-            modtype: Box::new(lower_type(arena, modtype, symtable, definitions, scopes, hirdefinitions, hirscopes)?),
+            modtype: Box::new(lower_type(
+                arena,
+                modtype,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+            )?),
             modfield: modfield,
             pos: *pos,
         },
@@ -308,7 +365,15 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             ty: optionalty,
             pos,
         } => HirType::Optional {
-            ty: Box::new(lower_type(arena, optionalty, symtable, definitions, scopes, hirdefinitions, hirscopes)?),
+            ty: Box::new(lower_type(
+                arena,
+                optionalty,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+            )?),
             pos: *pos,
         },
         Type::Unit(pos) => HirType::Unit(*pos),
@@ -325,7 +390,7 @@ fn findsym<'sym, 'ast, 'hir, 'src>(
     symtable: &'sym mut Vec<Scope>,
     varname: &'src str,
     level: usize,
-    pos: CodePlace
+    pos: CodePlace,
 ) -> Result<(&'sym Symbol, usize), Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
     let mut searchlevel = level;
     let mut symbol: Option<&Symbol>;
@@ -363,6 +428,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
     hirscopes: &'symhir mut Vec<Option<&'hir HirNode<'hir, 'src>>>,
     level: usize,
 ) -> Result<&'hir HirNode<'hir, 'src>, Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
+    let mut i;
     let lowered = match astnode {
         Node::Expr(Expr::Number { expr, pos }) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Number(*expr),
@@ -399,13 +465,40 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }) => match op.as_ref() {
             "=" => arena.alloc(HirNode::Expr {
                 expr: HirExpr::Assign {
-                    lhs: lowertohir(arena, left, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
-                    rhs: lowertohir(arena, right, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                    lhs: lowertohir(
+                        arena,
+                        left,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        level,
+                    )?,
+                    rhs: lowertohir(
+                        arena,
+                        right,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        level,
+                    )?,
                 },
                 pos: *pos,
             }),
             _ if op.as_ref().ends_with("=") && op != "<=" && op != ">=" && op != "==" => {
-                let lhs = lowertohir(arena, left, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?;
+                let lhs = lowertohir(
+                    arena,
+                    left,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?;
                 arena.alloc(HirNode::Expr {
                     expr: HirExpr::Assign {
                         lhs: lhs,
@@ -413,7 +506,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             expr: HirExpr::Binary {
                                 op: op.as_ref().trim_end_matches('=').to_string(),
                                 left: lhs,
-                                right: lowertohir(arena, right, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                                right: lowertohir(
+                                    arena,
+                                    right,
+                                    symtable,
+                                    definitions,
+                                    scopes,
+                                    hirdefinitions,
+                                    hirscopes,
+                                    level,
+                                )?,
                             },
                             pos: *pos,
                         }),
@@ -424,63 +526,141 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             _ => arena.alloc(HirNode::Expr {
                 expr: HirExpr::Binary {
                     op: op.as_ref().to_string(),
-                    left: lowertohir(arena, left, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
-                    right: lowertohir(arena, right, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                    left: lowertohir(
+                        arena,
+                        left,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        level,
+                    )?,
+                    right: lowertohir(
+                        arena,
+                        right,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        level,
+                    )?,
                 },
                 pos: *pos,
             }),
         },
-        Node::Expr(Expr::Unary { op, expr, pos }) => {
-            arena.alloc(HirNode::Expr {
-                expr: HirExpr::Unary {
-                    op: op.to_string(),
-                    expr: lowertohir(arena, expr, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
-                },
-                pos: *pos,
-            })
-        }
-        Node::Expr(Expr::Call { func, args, pos }) => {
-            arena.alloc(HirNode::Expr {
-                expr: HirExpr::Call {
-                    func: lowertohir(arena, func, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
-                    args: {
-                        let mut hirargs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
+        Node::Expr(Expr::Unary { op, expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Unary {
+                op: op.to_string(),
+                expr: lowertohir(
+                    arena,
+                    expr,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
+            },
+            pos: *pos,
+        }),
+        Node::Expr(Expr::Call { func, args, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Call {
+                func: lowertohir(
+                    arena,
+                    func,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
+                args: {
+                    let mut hirargs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
 
-                        for arg in args {
-                            hirargs.push(lowertohir(arena, arg, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?);
-                        }
-
-                        hirargs
+                    for arg in args {
+                        hirargs.push(lowertohir(
+                            arena,
+                            arg,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level,
+                        )?);
                     }
+
+                    hirargs
                 },
-                pos: *pos,
-            })
-        }
-        Node::Expr(Expr::Member { obj, field, dereferencing, pos }) => arena.alloc(HirNode::Expr {
+            },
+            pos: *pos,
+        }),
+        Node::Expr(Expr::Member {
+            obj,
+            field,
+            dereferencing,
+            pos,
+        }) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Member {
-                obj: lowertohir(arena, obj, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                obj: lowertohir(
+                    arena,
+                    obj,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
                 field: field,
                 dereferencing: *dereferencing,
             },
             pos: *pos,
         }),
-        Node::Expr(Expr::Move { expr, pos }) => {
-            arena.alloc(HirNode::Expr {
-                expr: HirExpr::Move(lowertohir(arena, expr, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?),
-                pos: *pos,
-            })
-        }
-        Node::Expr(Expr::Dereference { expr, pos }) => {
-            arena.alloc(HirNode::Expr {
-                expr: HirExpr::Dereference(lowertohir(arena, expr, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?),
-                pos: *pos,
-            })
-        }
+        Node::Expr(Expr::Move { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Move(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
+        Node::Expr(Expr::Dereference { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Dereference(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
         Node::Expr(Expr::Block { expr, pos }) => {
             let mut nodes: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
 
             for node in expr {
-                nodes.push(lowertohir(arena, node, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?);
+                nodes.push(lowertohir(
+                    arena,
+                    node,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level + 1,
+                )?);
             }
 
             arena.alloc(HirNode::Expr {
@@ -490,10 +670,28 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }
         Node::Expr(Expr::Index { obj, index, pos }) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Index {
-                obj: lowertohir(arena, obj, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
-                index: lowertohir(arena, index, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                obj: lowertohir(
+                    arena,
+                    obj,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
+                index: lowertohir(
+                    arena,
+                    index,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
             },
-            pos: *pos
+            pos: *pos,
         }),
         Node::Expr(Expr::Continue(pos)) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Continue,
@@ -504,7 +702,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             pos: *pos,
         }),
         Node::Stmt(Stmt::ExprStmt { stmt, pos }) => arena.alloc(HirNode::Stmt {
-            stmt: HirStmt::ExprStmt(lowertohir(arena, stmt, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?),
+            stmt: HirStmt::ExprStmt(lowertohir(
+                arena,
+                stmt,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
             pos: *pos,
         }),
         Node::Stmt(Stmt::Const {
@@ -516,10 +723,27 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::Const {
                 name: name,
-                vartype: lower_type(arena, vartype, symtable, definitions, scopes, hirdefinitions, hirscopes)?,
+                vartype: lower_type(
+                    arena,
+                    vartype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                )?,
                 value: {
                     if let Some(s) = value {
-                        Some(lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?)
+                        Some(lowertohir(
+                            arena,
+                            s,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level,
+                        )?)
                     } else {
                         None
                     }
@@ -537,10 +761,27 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::Mut {
                 name: name,
-                vartype: lower_type(arena, vartype, symtable, definitions, scopes, hirdefinitions, hirscopes)?,
+                vartype: lower_type(
+                    arena,
+                    vartype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                )?,
                 value: {
                     if let Some(s) = value {
-                        Some(lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?)
+                        Some(lowertohir(
+                            arena,
+                            s,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level,
+                        )?)
                     } else {
                         None
                     }
@@ -551,8 +792,26 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }),
         Node::Stmt(Stmt::While { cond, body, pos }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::While {
-                cond: lowertohir(arena, cond, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
-                body: lowertohir(arena, body, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                cond: lowertohir(
+                    arena,
+                    cond,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
+                body: lowertohir(
+                    arena,
+                    body,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
             },
             pos: *pos,
         }),
@@ -569,7 +828,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
 
                     if let Some(s) = init {
                         stmts.push(arena.alloc(HirNode::Stmt {
-                            stmt: HirStmt::ExprStmt(lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?),
+                            stmt: HirStmt::ExprStmt(lowertohir(
+                                arena,
+                                s,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                                level,
+                            )?),
                             pos: *pos,
                         }));
                     }
@@ -578,7 +846,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         stmt: HirStmt::While {
                             cond: {
                                 if let Some(s) = cond {
-                                    lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?
+                                    lowertohir(
+                                        arena,
+                                        s,
+                                        symtable,
+                                        definitions,
+                                        scopes,
+                                        hirdefinitions,
+                                        hirscopes,
+                                        level,
+                                    )?
                                 } else {
                                     arena.alloc(HirNode::Expr {
                                         expr: HirExpr::Boolean(true),
@@ -592,99 +869,91 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                     Node::Expr(Expr::Block { expr, pos }) => (expr, pos),
                                     _ => unreachable!(),
                                 };
-                                let loweredupdate = if update.is_some() { Some(lowertohir(arena, update.unwrap(), symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?) } else { None };
+                                let loweredupdate = if update.is_some() {
+                                    Some(lowertohir(
+                                        arena,
+                                        update.unwrap(),
+                                        symtable,
+                                        definitions,
+                                        scopes,
+                                        hirdefinitions,
+                                        hirscopes,
+                                        level + 1,
+                                    )?)
+                                } else {
+                                    None
+                                };
                                 for statement in bodystmts {
                                     bodyhir.push(match statement {
-                                        Node::Stmt(Stmt::ExprStmt{ stmt: Node::Expr(Expr::Continue(_)), pos: stmtpos }) if loweredupdate.is_some() => arena.alloc(HirNode::Stmt {
-                                                            stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Block(vec![
-                                                                arena.alloc(HirNode::Stmt {
-                                                                    stmt: HirStmt::ExprStmt(
-                                                                        loweredupdate.unwrap(),
-                                                                    ),
-                                                                    pos: *stmtpos,
-                                                                }),
-                                                                arena.alloc(HirNode::Stmt {
-                                                                    stmt: HirStmt::ExprStmt(
-                                                                        
-                                                                arena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Continue,
-                                                                    pos: *stmtpos,
-                                                                }),
-                                                                    ),
-                                                                    pos: *stmtpos,
-                                                                }),
-                                                            ]),
-                                                            pos: *stmtpos,
-                                                        })),
-                                                            pos: *exprpos
-                                                        }),
-                                        _ => lowertohir(arena, &statement, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                                        Node::Stmt(Stmt::ExprStmt {
+                                            stmt: Node::Expr(Expr::Continue(_)),
+                                            pos: stmtpos,
+                                        }) if loweredupdate.is_some() => {
+                                            arena.alloc(HirNode::Stmt {
+                                                stmt: HirStmt::ExprStmt(arena.alloc(
+                                                    HirNode::Expr {
+                                                        expr: HirExpr::Block(vec![
+                                                            arena.alloc(HirNode::Stmt {
+                                                                stmt: HirStmt::ExprStmt(
+                                                                    loweredupdate.unwrap(),
+                                                                ),
+                                                                pos: *stmtpos,
+                                                            }),
+                                                            arena.alloc(HirNode::Stmt {
+                                                                stmt: HirStmt::ExprStmt(
+                                                                    arena.alloc(HirNode::Expr {
+                                                                        expr: HirExpr::Continue,
+                                                                        pos: *stmtpos,
+                                                                    }),
+                                                                ),
+                                                                pos: *stmtpos,
+                                                            }),
+                                                        ]),
+                                                        pos: *stmtpos,
+                                                    },
+                                                )),
+                                                pos: *exprpos,
+                                            })
+                                        }
+                                        _ => lowertohir(
+                                            arena,
+                                            &statement,
+                                            symtable,
+                                            definitions,
+                                            scopes,
+                                            hirdefinitions,
+                                            hirscopes,
+                                            level,
+                                        )?,
                                     })
                                 }
 
                                 bodyhir.push(arena.alloc(HirNode::Stmt {
-                                                            stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Block(vec![
-                                                                arena.alloc(HirNode::Stmt {
-                                                                    stmt: HirStmt::ExprStmt(
-                                                                        loweredupdate.unwrap(),
-                                                                    ),
-                                                                    pos: *pos,
-                                                                }),
-                                                                arena.alloc(HirNode::Stmt {
-                                                                    stmt: HirStmt::ExprStmt(
-                                                                        arena.alloc(HirNode::Expr {
-                                                                            expr: HirExpr::Continue,
-                                                                            pos: *pos,
-                                                                        }),
-                                                                    ),
-                                                                    pos: *pos,
-                                                                }),
-                                                            ]),
-                                                            pos: *pos,
-                                                        })),
-                                                            pos: *pos
-                                                        }));
-                                // let bodyhir = lowertohir(arena, body, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?;
+                                    stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Block(vec![arena.alloc(HirNode::Stmt {
+                                            stmt: HirStmt::ExprStmt(loweredupdate.unwrap()),
+                                            pos: *pos,
+                                        })]),
+                                        pos: *pos,
+                                    })),
+                                    pos: *pos,
+                                }));
 
-                                // if let Some(s) = update {
-                                //     match bodyhir {
-                                //         HirNode::Expr {
-                                //             expr: HirExpr::Block(blockstmts),
-                                //             ..
-                                //         } => {
-                                //             let loweredupdate =
-                                //                 lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?;
-                                //             blockstmts.push(arena.alloc(HirNode::Stmt {
-                                //                 stmt: HirStmt::ExprStmt(loweredupdate),
-                                //                 pos: *pos,
-                                //             }));
-
-                                //             for stmt in blockstmts.iter_mut() {
-                                //                 match stmt {
-                                //                     HirNode::Stmt {
-                                //                         stmt:
-                                //                             HirStmt::ExprStmt(HirNode::Expr {
-                                //                                 expr: HirExpr::Continue,
-                                //                                 ..
-                                //                             }),
-                                //                         pos: stmtpos,
-                                //                     } => {
-                                //                         *stmt = ;
-                                //                     }
-                                //                     _ => (),
-                                //                 }
-                                //             }
-                                //         }
-                                //         _ => unreachable!(),
-                                //     }
-                                // }
-
-                                arena.alloc(HirNode::Expr {
+                                let forblock = arena.alloc(HirNode::Expr {
                                     expr: HirExpr::Block(bodyhir),
-                                    pos: *pos
-                                })
+                                    pos: *pos,
+                                });
+
+                                i = 0;
+                                for scope in &*scopes {
+                                    if let Some(astscope) = scope {
+                                        if std::ptr::eq(*body, *astscope) {
+                                            hirscopes[i] = Some(forblock);
+                                        }
+                                    }
+                                    i += 1;
+                                }
+                                forblock
                             },
                         },
                         pos: *pos,
@@ -695,7 +964,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             })),
             pos: *pos,
         }),
-        Node::Stmt(Stmt::Foreach { variable, vartype, iter, body, pos }) => {
+        Node::Stmt(Stmt::Foreach {
+            variable,
+            vartype,
+            iter,
+            body,
+            pos,
+        }) => {
             let mut scopeoptional = symtable.iter_mut().find(|x| x.scopeid.scopenum == level);
             let scope = scopeoptional.as_mut().unwrap();
             definitions.push(None);
@@ -707,28 +982,101 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             });
             let varsym = findsym(symtable, variable, level, *pos)?.0;
             let varsymsymid = varsym.id;
+            let foreachblock = arena.alloc(HirNode::Expr {
+                expr: HirExpr::Block({
+                    let mut stmts: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
+                    let block = match body {
+                        Node::Expr(Expr::Block { expr, .. }) => expr,
+                        _ => unreachable!(),
+                    };
+                    for stmt in block {
+                        stmts.push(lowertohir(
+                            arena,
+                            stmt,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level + 1,
+                        )?);
+                    }
+                    stmts.push(arena.alloc(HirNode::Stmt {
+                        stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
+                            expr: HirExpr::Block(vec![arena.alloc(HirNode::Stmt {
+                                stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Assign {
+                                        lhs: arena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Variable(varsymsymid),
+                                            pos: *pos,
+                                        }),
+                                        rhs: arena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Call {
+                                                func: arena.alloc(HirNode::Expr {
+                                                    expr: HirExpr::Member {
+                                                        obj: arena.alloc(HirNode::Expr {
+                                                            expr: HirExpr::Variable(varsymsymid),
+                                                            pos: *pos,
+                                                        }),
+                                                        field: "next",
+                                                        dereferencing: false,
+                                                    },
+                                                    pos: *pos,
+                                                }),
+                                                args: Vec::new(),
+                                            },
+                                            pos: *pos,
+                                        }),
+                                    },
+                                    pos: *pos,
+                                })),
+                                pos: *pos,
+                            })]),
+                            pos: *pos,
+                        })),
+                        pos: *pos,
+                    }));
+
+                    stmts
+                }),
+                pos: *pos,
+            });
+            let mut i = 0;
+
+            for scope in &*scopes {
+                if let Some(astscope) = scope {
+                    if std::ptr::eq(*body, *astscope) {
+                        hirscopes[i] = Some(foreachblock);
+                    }
+                }
+                i += 1;
+            }
+
             arena.alloc(HirNode::Stmt {
                 stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
                     expr: HirExpr::Block(vec![
                         arena.alloc(HirNode::Stmt {
                             stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
                                 expr: HirExpr::Assign {
-                                    lhs: arena.alloc(HirNode::Expr { expr: HirExpr::Variable(varsymsymid), pos: *pos }),
+                                    lhs: arena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Variable(varsymsymid),
+                                        pos: *pos,
+                                    }),
                                     rhs: arena.alloc(HirNode::Expr {
                                         expr: HirExpr::Call {
-                                        func: arena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Member {
-                                                obj: arena.alloc(HirNode::Expr {
+                                            func: arena.alloc(HirNode::Expr {
+                                                expr: HirExpr::Member {
+                                                    obj: arena.alloc(HirNode::Expr {
                                                         expr: HirExpr::Variable(varsymsymid),
                                                         pos: *pos,
                                                     }),
-                                                field: "next",
-                                                dereferencing: false,
-                                            },
-                                            pos: *pos,
-                                        }),
-                                        args: Vec::new(),
-                                    },
+                                                    field: "next",
+                                                    dereferencing: false,
+                                                },
+                                                pos: *pos,
+                                            }),
+                                            args: Vec::new(),
+                                        },
                                         pos: *pos,
                                     }),
                                 },
@@ -740,67 +1088,19 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             stmt: HirStmt::While {
                                 cond: arena.alloc(HirNode::Expr {
                                     expr: HirExpr::Binary {
-                                    op: "!=".to_string(),
-                                    left: arena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable(varsymsymid),
-                                        pos: *pos,
-                                    }),
-                                    right: arena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Null,
-                                        pos: *pos,
-                                    }),
-                                },
-                                    pos: *pos,
-                                }),
-                                body: arena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Block({
-                                        let mut stmts: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
-                                        let block = match body {
-                                            Node::Expr(Expr::Block { expr, .. }) => expr,
-                                            _ => unreachable!(),
-                                        };
-                                        for stmt in block {
-                                            stmts.push(lowertohir(arena, stmt, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?);
-                                        }
-                                        stmts.push(arena.alloc(HirNode::Stmt {
-                                            stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
-                                                expr: HirExpr::Block(vec![
-                                                    arena.alloc(HirNode::Stmt {
-                                                        stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Assign {
-                                                                lhs: arena.alloc(HirNode::Expr { expr: HirExpr::Variable(varsymsymid), pos: *pos },),
-                                                                rhs: arena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Call {
-                                                                        func: arena.alloc(HirNode::Expr {
-                                                                            expr: HirExpr::Member {
-                                                                                obj: arena.alloc(HirNode::Expr {
-                                                                                    expr: HirExpr::Variable(varsymsymid),
-                                                                                    pos: *pos,
-                                                                                }),
-                                                                                field: "next",
-                                                                                dereferencing: false,
-                                                                            },
-                                                                            pos: *pos
-                                                                        }),
-                                                                        args: Vec::new(),
-                                                                    },
-                                                                    pos: *pos
-                                                                }),
-                                                            },
-                                                            pos: *pos,
-                                                        })),
-                                                        pos: *pos,
-                                                    })
-                                                ]),
-                                                pos: *pos,
-                                            })),
+                                        op: "!=".to_string(),
+                                        left: arena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Variable(varsymsymid),
                                             pos: *pos,
-                                        }));
-
-                                        stmts
-                                    }),
+                                        }),
+                                        right: arena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Null,
+                                            pos: *pos,
+                                        }),
+                                    },
                                     pos: *pos,
                                 }),
+                                body: foreachblock,
                             },
                             pos: *pos,
                         }),
@@ -809,7 +1109,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 })),
                 pos: *pos,
             })
-        },
+        }
         Node::Stmt(Stmt::FunctionDefinition {
             name,
             arguments,
@@ -824,27 +1124,62 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 arguments: {
                     let mut hirarguments: Vec<(&'src str, HirType<'hir, 'src>)> = Vec::new();
                     for argument in arguments {
-                        hirarguments.push((argument.0, lower_type(arena, &argument.1, symtable, definitions, scopes, hirdefinitions, hirscopes)?));
+                        hirarguments.push((
+                            argument.0,
+                            lower_type(
+                                arena,
+                                &argument.1,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                            )?,
+                        ));
                     }
 
                     hirarguments
                 },
                 returntype: {
                     if let Some(s) = returntype {
-                        Some(lower_type(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes)?)
+                        Some(lower_type(
+                            arena,
+                            s,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                        )?)
                     } else {
                         None
                     }
                 },
-                body: lowertohir(arena, body, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                body: lowertohir(
+                    arena,
+                    body,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
                 ispublic: *ispublic,
                 generics: {
-                    let mut hirgenerics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)> =
-                        Vec::new();
+                    let mut hirgenerics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)> = Vec::new();
                     for generic in generics {
                         let mut generictypes: Vec<HirType<'hir, 'src>> = Vec::new();
                         for generictype in &(generic.1) {
-                            generictypes.push(lower_type(arena, generictype, symtable, definitions, scopes, hirdefinitions, hirscopes)?);
+                            generictypes.push(lower_type(
+                                arena,
+                                generictype,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                            )?);
                         }
                         hirgenerics.push((generic.0, generictypes));
                     }
@@ -866,10 +1201,21 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             stmt: HirStmt::Struct {
                 name: name,
                 fields: {
-                    let mut hirfields: Vec<(&'src str, HirType<'hir, 'src>, bool)> =
-                        Vec::new();
+                    let mut hirfields: Vec<(&'src str, HirType<'hir, 'src>, bool)> = Vec::new();
                     for field in fields {
-                        hirfields.push((field.0, lower_type(arena, &field.1, symtable, definitions, scopes, hirdefinitions, hirscopes)?, field.2));
+                        hirfields.push((
+                            field.0,
+                            lower_type(
+                                arena,
+                                &field.1,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                            )?,
+                            field.2,
+                        ));
                     }
 
                     hirfields
@@ -877,7 +1223,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 methods: {
                     let mut hirmethods: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
                     for method in methods {
-                        hirmethods.push(lowertohir(arena, method, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?);
+                        hirmethods.push(lowertohir(
+                            arena,
+                            method,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level + 1,
+                        )?);
                     }
 
                     hirmethods
@@ -885,19 +1240,35 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 overloads: {
                     let mut hiroverloads: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
                     for overload in overloads {
-                        hiroverloads.push(lowertohir(arena, overload, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?);
+                        hiroverloads.push(lowertohir(
+                            arena,
+                            overload,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level + 1,
+                        )?);
                     }
 
                     hiroverloads
                 },
                 ispublic: *ispublic,
                 generics: {
-                    let mut hirgenerics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)> =
-                        Vec::new();
+                    let mut hirgenerics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)> = Vec::new();
                     for generic in generics {
                         let mut generictypes: Vec<HirType<'hir, 'src>> = Vec::new();
                         for generictype in &generic.1 {
-                            generictypes.push(lower_type(arena, &generictype, symtable, definitions, scopes, hirdefinitions, hirscopes)?);
+                            generictypes.push(lower_type(
+                                arena,
+                                &generictype,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                            )?);
                         }
                         hirgenerics.push((generic.0, generictypes));
                     }
@@ -918,14 +1289,31 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::Enum {
                 enumname: enumname,
-                enumtype: lower_type(arena, enumtype, symtable, definitions, scopes, hirdefinitions, hirscopes)?,
+                enumtype: lower_type(
+                    arena,
+                    enumtype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                )?,
                 fields: {
                     let mut enumfields: Vec<(&'src str, Option<&'hir HirNode<'hir, 'src>>)> =
                         Vec::new();
                     for field in fields {
                         enumfields.push((field.0, {
                             if let Some(s) = field.1 {
-                                Some(lowertohir(arena, s, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?)
+                                Some(lowertohir(
+                                    arena,
+                                    s,
+                                    symtable,
+                                    definitions,
+                                    scopes,
+                                    hirdefinitions,
+                                    hirscopes,
+                                    level,
+                                )?)
                             } else {
                                 None
                             }
@@ -937,7 +1325,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 methods: {
                     let mut hirmethods: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
                     for method in methods {
-                        hirmethods.push(lowertohir(arena, method, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?);
+                        hirmethods.push(lowertohir(
+                            arena,
+                            method,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level + 1,
+                        )?);
                     }
 
                     hirmethods
@@ -945,7 +1342,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 overloads: {
                     let mut hiroverloads: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
                     for overload in overloads {
-                        hiroverloads.push(lowertohir(arena, overload, symtable, definitions, scopes, hirdefinitions, hirscopes, level + 1)?);
+                        hiroverloads.push(lowertohir(
+                            arena,
+                            overload,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level + 1,
+                        )?);
                     }
 
                     hiroverloads
@@ -966,11 +1372,44 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::Overload {
                 op: op,
-                selfarg: lower_type(arena, selfarg, symtable, definitions, scopes, hirdefinitions, hirscopes)?,
+                selfarg: lower_type(
+                    arena,
+                    selfarg,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                )?,
                 othername: othername,
-                othertype: lower_type(arena, othertype, symtable, definitions, scopes, hirdefinitions, hirscopes)?,
-                returntype: lower_type(arena, returntype, symtable, definitions, scopes, hirdefinitions, hirscopes)?,
-                block: lowertohir(arena, block, symtable, definitions, scopes, hirdefinitions, hirscopes, level)?,
+                othertype: lower_type(
+                    arena,
+                    othertype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                )?,
+                returntype: lower_type(
+                    arena,
+                    returntype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                )?,
+                block: lowertohir(
+                    arena,
+                    block,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
                 ispublic: *ispublic,
             },
             pos: *pos,
@@ -978,20 +1417,24 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         _ => todo!(),
     };
 
+    i = 0;
     for definition in definitions {
         if let Some(def) = definition {
             if std::ptr::eq(astnode, *def) {
-                hirdefinitions.push(Some(lowered));
+                hirdefinitions[i] = Some(lowered);
             }
         }
+        i += 1;
     }
 
+    i = 0;
     for scope in scopes {
         if let Some(astscope) = scope {
             if std::ptr::eq(astnode, *astscope) {
-                hirscopes.push(Some(lowered));
+                hirscopes[i] = Some(lowered);
             }
         }
+        i += 1;
     }
 
     Ok(lowered)
@@ -1003,21 +1446,29 @@ pub fn asttohir<'sym, 'ast, 'hir, 'src>(
     symtable: &'sym mut Vec<Scope>,
     definitions: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
     scopes: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
-) -> Result<(Vec<&'hir HirNode<'hir, 'src>>, Vec<Option<&'hir HirNode<'hir, 'src>>>, Vec<Option<&'hir HirNode<'hir, 'src>>>), Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
+) -> Result<
+    (
+        Vec<&'hir HirNode<'hir, 'src>>,
+        Vec<Option<&'hir HirNode<'hir, 'src>>>,
+        Vec<Option<&'hir HirNode<'hir, 'src>>>,
+    ),
+    Vec<(AstToHirLoweringError<'src>, CodePlace)>,
+> {
     let mut hirs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
-    let mut hirdefinitions: Vec<Option<&'hir HirNode<'hir, 'src>>> = Vec::new();
-    let mut hirscopes: Vec<Option<&'hir HirNode<'hir, 'src>>> = Vec::new();
+    let mut hirdefinitions: Vec<Option<&'hir HirNode<'hir, 'src>>> = vec![None; definitions.len()];
+    let mut hirscopes: Vec<Option<&'hir HirNode<'hir, 'src>>> = vec![None; scopes.len()];
 
     for ast in asts {
-        while definitions.len() > hirdefinitions.len() && definitions[hirdefinitions.len()] == None {
-            hirdefinitions.push(None);
-        }
-
-        while scopes.len() > hirscopes.len() && scopes[hirscopes.len()] == None {
-            hirscopes.push(None);
-        }
-
-        hirs.push(lowertohir(arena, ast, symtable, definitions, scopes, &mut hirdefinitions, &mut hirscopes, 0)?);
+        hirs.push(lowertohir(
+            arena,
+            ast,
+            symtable,
+            definitions,
+            scopes,
+            &mut hirdefinitions,
+            &mut hirscopes,
+            0,
+        )?);
     }
 
     Ok((hirs, hirdefinitions, hirscopes))
@@ -1095,27 +1546,31 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "x",
-                    vartype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 10),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Number(5),
-                        pos: CodePlace::new(1, 16),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 10),
                 },
-                pos: CodePlace::new(1, 1),
-            });
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 16),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let correcthir = (vec![vardecl], vec![Some(vardecl)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
 
-        assert_eq!(
-            hir,
-            correcthir,
-        );
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1126,46 +1581,50 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl1 = &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::Const {
-                        name: "x",
-                        vartype: HirType::Normal {
-                            name: "i32",
-                            pos: CodePlace::new(1, 10),
-                        },
-                        value: Some(&*hirarena.alloc(HirNode::Expr {
-                            expr: HirExpr::Number(5),
-                            pos: CodePlace::new(1, 16),
-                        })),
-                        ispublic: false,
-                    },
-                    pos: CodePlace::new(1, 1),
-                });
-        let vardecl2 = 
-                &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::Const {
-                        name: "y",
-                        vartype: HirType::Normal {
-                            name: "i32",
-                            pos: CodePlace::new(1, 28),
-                        },
-                        value: Some(&*hirarena.alloc(HirNode::Expr {
-                            expr: HirExpr::Variable(0),
-                            pos: CodePlace::new(1, 34),
-                        })),
-                        ispublic: false,
-                    },
-                    pos: CodePlace::new(1, 19),
-                });
-        let correcthir = (vec![
-                vardecl1,
-                vardecl2,
-            ], vec![Some(vardecl1), Some(vardecl2)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+            stmt: HirStmt::Const {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 10),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 16),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let vardecl2 = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Const {
+                name: "y",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 28),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Variable(0),
+                    pos: CodePlace::new(1, 34),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 19),
+        });
+        let correcthir = (
+            vec![vardecl1, vardecl2],
+            vec![Some(vardecl1), Some(vardecl2)],
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1176,47 +1635,51 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "x",
-                    vartype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 10),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Binary {
-                            op: "+".to_string(),
-                            left: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Binary {
-                                    op: "+".to_string(),
-                                    left: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Number(1),
-                                        pos: CodePlace::new(1, 16),
-                                    }),
-                                    right: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Number(2),
-                                        pos: CodePlace::new(1, 20),
-                                    }),
-                                },
-                                pos: CodePlace::new(1, 20),
-                            }),
-                            right: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Number(3),
-                                pos: CodePlace::new(1, 24),
-                            })
-                        },
-                        pos: CodePlace::new(1, 24),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 10),
                 },
-                pos: CodePlace::new(1, 1),
-            });
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Binary {
+                        op: "+".to_string(),
+                        left: &*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Binary {
+                                op: "+".to_string(),
+                                left: &*hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Number(1),
+                                    pos: CodePlace::new(1, 16),
+                                }),
+                                right: &*hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Number(2),
+                                    pos: CodePlace::new(1, 20),
+                                }),
+                            },
+                            pos: CodePlace::new(1, 20),
+                        }),
+                        right: &*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(3),
+                            pos: CodePlace::new(1, 24),
+                        }),
+                    },
+                    pos: CodePlace::new(1, 24),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let correcthir = (vec![vardecl], vec![Some(vardecl)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
 
-        assert_eq!(
-            hir,
-            correcthir,
-        );
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1226,7 +1689,8 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let correcthir = (vec![&*hirarena.alloc(HirNode::Stmt {
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
                 stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
                     expr: HirExpr::Binary {
                         op: "+".to_string(),
@@ -1242,13 +1706,20 @@ mod tests {
                     pos: CodePlace::new(1, 5),
                 })),
                 pos: CodePlace::new(1, 1),
-            }),], Vec::new(), vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+            })],
+            Vec::new(),
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1258,7 +1729,8 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let correcthir = (vec![
+        let correcthir = (
+            vec![
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
                         expr: HirExpr::Assign {
@@ -1287,11 +1759,11 @@ mod tests {
                                     op: "+".to_string(),
                                     left: &*hirarena.alloc(HirNode::Expr {
                                         expr: HirExpr::Number(1),
-                                        pos: CodePlace::new(1, 8)
+                                        pos: CodePlace::new(1, 8),
                                     }),
                                     right: &*hirarena.alloc(HirNode::Expr {
                                         expr: HirExpr::Number(3),
-                                        pos: CodePlace::new(1, 13)
+                                        pos: CodePlace::new(1, 13),
                                     }),
                                 },
                                 pos: CodePlace::new(1, 13),
@@ -1300,14 +1772,21 @@ mod tests {
                         pos: CodePlace::new(1, 13),
                     })),
                     pos: CodePlace::new(1, 1),
-                })
-            ], Vec::new(), vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+                }),
+            ],
+            Vec::new(),
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1318,27 +1797,31 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Mut {
-                    name: "x",
-                    vartype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 8)
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Number(5),
-                        pos: CodePlace::new(1, 14),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Mut {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 8),
                 },
-                pos: CodePlace::new(1, 1),
-            });
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 14),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let correcthir = (vec![vardecl], vec![Some(vardecl)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
 
-        assert_eq!(
-            hir,
-            correcthir,
-        );
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1348,54 +1831,61 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let vardecl = 
-                        &*hirarena.alloc(HirNode::Stmt {
-                            stmt: HirStmt::Mut {
-                                name: "x",
-                                vartype: HirType::Normal {
-                                    name: "i32",
-                                    pos: CodePlace::new(1, 9),
-                                },
-                                value: Some(&*hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Number(5),
-                                    pos: CodePlace::new(1, 15),
-                                })),
-                                ispublic: false,
-                            },
-                            pos: CodePlace::new(1, 2),
-                        });
+        let vardecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Mut {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 9),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 15),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 2),
+        });
         let blockdecl = &*hirarena.alloc(HirNode::Expr {
-                    expr: HirExpr::Block(vec![
-                        vardecl,
-                        &*hirarena.alloc(HirNode::Stmt {
-                            stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Assign {
-                                    lhs: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable(0),
-                                        pos: CodePlace::new(1, 18)
-                                    }),
-                                    rhs: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Number(314),
-                                        pos: CodePlace::new(1, 22)
-                                    }),
-                                },
+            expr: HirExpr::Block(vec![
+                vardecl,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Assign {
+                            lhs: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Variable(0),
+                                pos: CodePlace::new(1, 18),
+                            }),
+                            rhs: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(314),
                                 pos: CodePlace::new(1, 22),
-                            })),
-                            pos: CodePlace::new(1, 2),
-                        })
-                    ]),
+                            }),
+                        },
+                        pos: CodePlace::new(1, 22),
+                    })),
                     pos: CodePlace::new(1, 2),
-                });
-        let correcthir = (vec![&*hirarena.alloc(HirNode::Stmt {
+                }),
+            ]),
+            pos: CodePlace::new(1, 2),
+        });
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
                 stmt: HirStmt::ExprStmt(blockdecl),
                 pos: CodePlace::new(1, 1),
-            })], vec![Some(vardecl)], vec![None, Some(blockdecl)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+            })],
+            vec![Some(vardecl)],
+            vec![None, Some(blockdecl)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -1406,36 +1896,44 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let funcbody = &*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Block(Vec::new()),
-                        pos: CodePlace::new(1, 34),
-                    });
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 34),
+        });
         let funcdecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::FunctionDefinition {
-                    name: "x",
-                    arguments: vec![(
-                        "a",
-                        HirType::Normal {
-                            name: "T",
-                            pos: CodePlace::new(1, 13),
-                        }
-                    )],
-                    returntype: Some(HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 19),
-                    }),
-                    body: funcbody,
-                    ispublic: true,
-                    generics: vec![("T", Vec::new()),],
-                },
-                pos: CodePlace::new(1, 5),
-            });
-        let correcthir = (vec![funcdecl], vec![Some(funcdecl)], vec![None, Some(funcbody)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+            stmt: HirStmt::FunctionDefinition {
+                name: "x",
+                arguments: vec![(
+                    "a",
+                    HirType::Normal {
+                        name: "T",
+                        pos: CodePlace::new(1, 13),
+                    },
+                )],
+                returntype: Some(HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 19),
+                }),
+                body: funcbody,
+                ispublic: true,
+                generics: vec![("T", Vec::new())],
+            },
+            pos: CodePlace::new(1, 5),
+        });
+        let correcthir = (
+            vec![funcdecl],
+            vec![Some(funcdecl), Some(funcdecl)],
+            vec![None, Some(funcdecl), Some(funcbody)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1446,30 +1944,34 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let structdecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Struct {
-                    name: "X",
-                    fields: vec![(
-                        "a",
-                        HirType::Normal {
-                            name: "i32",
-                            pos: CodePlace::new(1, 15),
-                        },
-                        false
-                    )],
-                    methods: Vec::new(),
-                    overloads: Vec::new(),
-                    ispublic: false,
-                    generics: Vec::new(),
-                },
-                pos: CodePlace::new(1, 1),
-            });
+            stmt: HirStmt::Struct {
+                name: "X",
+                fields: vec![(
+                    "a",
+                    HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 15),
+                    },
+                    false,
+                )],
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let correcthir = (vec![structdecl], vec![Some(structdecl)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
 
-        assert_eq!(
-            hir,
-            correcthir,
-        );
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1480,35 +1982,39 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let enumdecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Enum {
-                    enumname: "X",
-                    enumtype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 9),
-                    },
-                    fields: vec![
-                        (
-                            "a",
-                            Some(&*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Number(0),
-                                pos: CodePlace::new(1, 19),
-                            })),
-                        ),
-                        ("b", None,)
-                    ],
-                    methods: Vec::new(),
-                    overloads: Vec::new(),
-                    ispublic: false,
+            stmt: HirStmt::Enum {
+                enumname: "X",
+                enumtype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 9),
                 },
-                pos: CodePlace::new(1, 1),
-            });
+                fields: vec![
+                    (
+                        "a",
+                        Some(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(0),
+                            pos: CodePlace::new(1, 19),
+                        })),
+                    ),
+                    ("b", None),
+                ],
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let correcthir = (vec![enumdecl], vec![Some(enumdecl)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
 
-        assert_eq!(
-            hir,
-            correcthir
-        );
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -1519,66 +2025,81 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitons, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let overloadbody = &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
-                                    stmt: HirStmt::Mut {
-                                        name: "a",
-                                        vartype: HirType::Normal {
-                                            name: "X",
-                                            pos: CodePlace::new(1, 53),
-                                        },
-                                        value: Some(&*hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Variable(3),
-                                            pos: CodePlace::new(1, 57),
-                                        })),
-                                        ispublic: false
-                                    },
-                                    pos: CodePlace::new(1, 46),
-                                })]),
-                                pos: CodePlace::new(1, 46),
-                            });
-        let overload = &*hirarena.alloc(HirNode::Stmt {
-                        stmt: HirStmt::Overload {
-                            op: "+",
-                            selfarg: HirType::Pointer {
-                                ty: Box::new(HirType::Normal {
-                                    name: "self",
-                                    pos: CodePlace::new(1, 23),
-                                }),
-                                pos: CodePlace::new(1, 23),
-                            },
-                            othername: "other",
-                            othertype: HirType::Normal {
-                                name: "X",
-                                pos: CodePlace::new(1, 37),
-                            },
-                            returntype: HirType::Normal {
-                                name: "X",
-                                pos: CodePlace::new(1, 43),
-                            },
-                            block: overloadbody,
-                            ispublic: false
-                        },
-                        pos: CodePlace::new(1, 21),
-                    });
-        let structdecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Struct {
+        let vardecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Mut {
+                name: "a",
+                vartype: HirType::Normal {
                     name: "X",
-                    fields: Vec::new(),
-                    methods: Vec::new(),
-                    overloads: vec![overload,],
-                    ispublic: false,
-                    generics: Vec::new(),
+                    pos: CodePlace::new(1, 53),
                 },
-                pos: CodePlace::new(1, 1),
-            });
-        let correcthir = (vec![structdecl], vec![Some(structdecl), Some(overload)], vec![None, Some(overloadbody)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitons, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Variable(3),
+                    pos: CodePlace::new(1, 57),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 46),
+        });
+        let overloadbody = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(vec![vardecl]),
+            pos: CodePlace::new(1, 46),
+        });
+        let overload = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Overload {
+                op: "+",
+                selfarg: HirType::Pointer {
+                    ty: Box::new(HirType::Normal {
+                        name: "self",
+                        pos: CodePlace::new(1, 23),
+                    }),
+                    pos: CodePlace::new(1, 23),
+                },
+                othername: "other",
+                othertype: HirType::Normal {
+                    name: "X",
+                    pos: CodePlace::new(1, 37),
+                },
+                returntype: HirType::Normal {
+                    name: "X",
+                    pos: CodePlace::new(1, 43),
+                },
+                block: overloadbody,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 21),
+        });
+        let structdecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Struct {
+                name: "X",
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: vec![overload],
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![structdecl],
+            vec![
+                Some(structdecl),
+                Some(overload),
+                Some(overload),
+                Some(overload),
+                Some(vardecl),
+            ],
+            vec![None, Some(overload), Some(overload), Some(overloadbody)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitons,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -1588,19 +2109,27 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let correcthir = (vec![&*hirarena.alloc(HirNode::Stmt {
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
                 stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
                     expr: HirExpr::Continue,
                     pos: CodePlace::new(1, 1),
                 })),
                 pos: CodePlace::new(1, 1),
-            })], Vec::new(), vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+            })],
+            Vec::new(),
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1610,19 +2139,27 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let correcthir = (vec![&*hirarena.alloc(HirNode::Stmt {
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
                 stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
                     expr: HirExpr::Break,
                     pos: CodePlace::new(1, 1),
                 })),
                 pos: CodePlace::new(1, 1),
-            })], Vec::new(), vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+            })],
+            Vec::new(),
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -1633,21 +2170,22 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let body = &*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Block(Vec::new()),
-                        pos: CodePlace::new(1, 17),
-                    });
-        let correcthir = (vec![&*hirarena.alloc(HirNode::Stmt {
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 17),
+        });
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
                 stmt: HirStmt::While {
                     cond: &*hirarena.alloc(HirNode::Expr {
                         expr: HirExpr::Binary {
                             op: ">".to_string(),
                             left: &*hirarena.alloc(HirNode::Expr {
                                 expr: HirExpr::Number(10),
-                                pos: CodePlace::new(1, 8)
+                                pos: CodePlace::new(1, 8),
                             }),
                             right: &*hirarena.alloc(HirNode::Expr {
                                 expr: HirExpr::Number(5),
-                                pos: CodePlace::new(1, 13)
+                                pos: CodePlace::new(1, 13),
                             }),
                         },
                         pos: CodePlace::new(1, 13),
@@ -1655,13 +2193,20 @@ mod tests {
                     body: body,
                 },
                 pos: CodePlace::new(1, 1),
-            })], Vec::new(), vec![None, Some(body)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+            })],
+            Vec::new(),
+            vec![None, Some(body)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -1671,55 +2216,55 @@ mod tests {
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
-        let vardecl =
-            &*hirarena.alloc(HirNode::Stmt {
-                                stmt: HirStmt::Mut {
-                                    name: "x",
-                                    vartype: HirType::Normal {
-                                        name: "i32",
-                                        pos: CodePlace::new(1, 8),
-                                    },
-                                    value: None,
-                                    ispublic: false,
-                                },
-                                pos: CodePlace::new(1, 1),
-                            });
+        let vardecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Mut {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 8),
+                },
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let whilebody = &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
-                                            stmt: HirStmt::ExprStmt(&*hirarena.alloc(
-                                                HirNode::Expr {
-                                                    expr: HirExpr::Assign {
-                                                        lhs: &*hirarena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Variable(0),
-                                                            pos: CodePlace::new(1, 34)
-                                                        }),
-                                                        rhs: &*hirarena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Binary {
-                                                                op: "+".to_string(),
-                                                                left: &*hirarena.alloc(
-                                                                    HirNode::Expr {
-                                                                        expr: HirExpr::Variable(0),
-                                                                        pos: CodePlace::new(1, 34)
-                                                                    }
-                                                                ),
-                                                                right: &*hirarena.alloc(
-                                                                    HirNode::Expr {
-                                                                        expr: HirExpr::Number(1),
-                                                                        pos: CodePlace::new(1, 39),
-                                                                    }
-                                                                )
-                                                            },
-                                                            pos: CodePlace::new(1, 39),
-                                                        })
-                                                    },
-                                                    pos: CodePlace::new(1, 39),
-                                                }
-                                            )),
-                                            pos: CodePlace::new(1, 13),
-                                        })]),
-                                        pos: CodePlace::new(1, 44),
-                                    });
-        let correcthir = (vec![
+            expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
+                        stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Assign {
+                                lhs: &*hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Variable(0),
+                                    pos: CodePlace::new(1, 34),
+                                }),
+                                rhs: &*hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Binary {
+                                        op: "+".to_string(),
+                                        left: &*hirarena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Variable(0),
+                                            pos: CodePlace::new(1, 34),
+                                        }),
+                                        right: &*hirarena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Number(1),
+                                            pos: CodePlace::new(1, 39),
+                                        }),
+                                    },
+                                    pos: CodePlace::new(1, 39),
+                                }),
+                            },
+                            pos: CodePlace::new(1, 39),
+                        })),
+                        pos: CodePlace::new(1, 13),
+                    })]),
+                    pos: CodePlace::new(1, 13),
+                })),
+                pos: CodePlace::new(1, 13),
+            })]),
+            pos: CodePlace::new(1, 13),
+        });
+        let correcthir = (
+            vec![
                 vardecl,
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -1729,11 +2274,11 @@ mod tests {
                                     expr: HirExpr::Assign {
                                         lhs: &*hirarena.alloc(HirNode::Expr {
                                             expr: HirExpr::Variable(0),
-                                            pos: CodePlace::new(1, 17)
+                                            pos: CodePlace::new(1, 17),
                                         }),
                                         rhs: &*hirarena.alloc(HirNode::Expr {
                                             expr: HirExpr::Number(1),
-                                            pos: CodePlace::new(1, 21)
+                                            pos: CodePlace::new(1, 21),
                                         }),
                                     },
                                     pos: CodePlace::new(1, 21),
@@ -1747,11 +2292,11 @@ mod tests {
                                             op: "<=".to_string(),
                                             left: &*hirarena.alloc(HirNode::Expr {
                                                 expr: HirExpr::Variable(0),
-                                                pos: CodePlace::new(1, 24)
+                                                pos: CodePlace::new(1, 24),
                                             }),
                                             right: &*hirarena.alloc(HirNode::Expr {
                                                 expr: HirExpr::Number(100),
-                                                pos: CodePlace::new(1, 29)
+                                                pos: CodePlace::new(1, 29),
                                             }),
                                         },
                                         pos: CodePlace::new(1, 29),
@@ -1759,19 +2304,26 @@ mod tests {
                                     body: whilebody,
                                 },
                                 pos: CodePlace::new(1, 13),
-                            })
+                            }),
                         ]),
                         pos: CodePlace::new(1, 13),
                     })),
                     pos: CodePlace::new(1, 13),
-                })
-            ], vec![Some(vardecl)], vec![None, Some(whilebody)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+                }),
+            ],
+            vec![Some(vardecl)],
+            vec![None, Some(whilebody)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -1782,57 +2334,102 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl = &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::Mut {
-                        name: "x",
-                        vartype: HirType::Normal {
-                            name: "i32",
-                            pos: CodePlace::new(1, 8),
+            stmt: HirStmt::Mut {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 8),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(0),
+                    pos: CodePlace::new(1, 14),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let assignhir = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                expr: HirExpr::Assign {
+                    lhs: &*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Variable(0),
+                        pos: CodePlace::new(1, 24),
+                    }),
+                    rhs: &*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Binary {
+                            op: "+".to_string(),
+                            left: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Variable(0),
+                                pos: CodePlace::new(1, 24),
+                            }),
+                            right: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(1),
+                                pos: CodePlace::new(1, 29),
+                            }),
                         },
-                        value: Some(&*hirarena.alloc(HirNode::Expr {
-                            expr: HirExpr::Number(0),
-                            pos: CodePlace::new(1, 14),
-                        })),
-                        ispublic: false,
-                    },
-                    pos: CodePlace::new(1, 1),
-                });
+                        pos: CodePlace::new(1, 29),
+                    }),
+                },
+                pos: CodePlace::new(1, 29),
+            })),
+            pos: CodePlace::new(1, 34),
+        });
+        let forblockcontinue = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(vec![
+                assignhir,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Continue,
+                        pos: CodePlace::new(1, 34),
+                    })),
+                    pos: CodePlace::new(1, 34),
+                }),
+            ]),
+            pos: CodePlace::new(1, 34),
+        });
         let forblock = &*hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Block(vec![
-                                                &*hirarena.alloc(HirNode::Stmt {
-                                                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(
-                                                        HirNode::Expr {
-                                                            expr: HirExpr::Assign {
-                                                                lhs: &*hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Variable(0),
-                                                                    pos: CodePlace::new(1, 24)
-                                                                }),
-                                                                rhs: &*hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Binary {
-                                                                        op: "+".to_string(),
-                                                                        left: &*hirarena.alloc(HirNode::Expr {expr: HirExpr::Variable(0), pos: CodePlace::new(1, 24)}),
-                                                                        right: &*hirarena.alloc(HirNode::Expr {expr: HirExpr::Number(1), pos: CodePlace::new(1, 29) }),
-                                                                    },
-                                                                    pos: CodePlace::new(1, 29)
-                                                                }),
-                                                            },
-                                                            pos: CodePlace::new(1, 29),
-                                                        }
-                                                    )),
-                                                    pos: CodePlace::new(1, 34),
-                                                }),
-                                                &*hirarena.alloc(HirNode::Stmt {
-                                                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(
-                                                        HirNode::Expr {
-                                                            expr: HirExpr::Continue,
-                                                            pos: CodePlace::new(1, 34),
-                                                        }
-                                                    )),
-                                                    pos: CodePlace::new(1, 34),
-                                                })
-                                            ]),
-                                            pos: CodePlace::new(1, 34),
-                                        });
-        let correcthir = (vec![
+            expr: HirExpr::Block(vec![
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(forblockcontinue),
+                    pos: CodePlace::new(1, 34),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
+                            stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Assign {
+                                    lhs: &*hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Variable(0),
+                                        pos: CodePlace::new(1, 24),
+                                    }),
+                                    rhs: &*hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Binary {
+                                            op: "+".to_string(),
+                                            left: &*hirarena.alloc(HirNode::Expr {
+                                                expr: HirExpr::Variable(0),
+                                                pos: CodePlace::new(1, 24),
+                                            }),
+                                            right: &*hirarena.alloc(HirNode::Expr {
+                                                expr: HirExpr::Number(1),
+                                                pos: CodePlace::new(1, 29),
+                                            }),
+                                        },
+                                        pos: CodePlace::new(1, 29),
+                                    }),
+                                },
+                                pos: CodePlace::new(1, 29),
+                            })),
+                            pos: CodePlace::new(1, 17),
+                        })]),
+                        pos: CodePlace::new(1, 17),
+                    })),
+                    pos: CodePlace::new(1, 17),
+                }),
+            ]),
+            pos: CodePlace::new(1, 17),
+        });
+        let correcthir = (
+            vec![
                 vardecl,
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -1842,48 +2439,28 @@ mod tests {
                                     expr: HirExpr::Boolean(true),
                                     pos: CodePlace::new(1, 17),
                                 }),
-                                body: &*hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
-                                        stmt: HirStmt::ExprStmt(forblock),
-                                        pos: CodePlace::new(1, 34),
-                                    }), &*hirarena.alloc(HirNode::Stmt {
-                                                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(
-                                                        HirNode::Expr {
-                                                            expr: HirExpr::Assign {
-                                                                lhs: &*hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Variable(0),
-                                                                    pos: CodePlace::new(1, 24)
-                                                                }),
-                                                                rhs: &*hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Binary {
-                                                                        op: "+".to_string(),
-                                                                        left: &*hirarena.alloc(HirNode::Expr {expr: HirExpr::Variable(0), pos: CodePlace::new(1, 24)}),
-                                                                        right: &*hirarena.alloc(HirNode::Expr {expr: HirExpr::Number(1), pos: CodePlace::new(1, 29) }),
-                                                                    },
-                                                                    pos: CodePlace::new(1, 29)
-                                                                }),
-                                                            },
-                                                            pos: CodePlace::new(1, 29),
-                                                        }
-                                                    )),
-                                                    pos: CodePlace::new(1, 17),
-                                                })]),
-                                    pos: CodePlace::new(1, 34),
-                                }),
+                                body: forblock,
                             },
                             pos: CodePlace::new(1, 17),
                         })]),
                         pos: CodePlace::new(1, 17),
                     })),
                     pos: CodePlace::new(1, 17),
-                })
-            ], vec![Some(vardecl)], vec![None, Some(forblock)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir,
+                }),
+            ],
+            vec![Some(vardecl)],
+            vec![None, Some(forblock)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir,);
     }
 
     #[test]
@@ -1894,103 +2471,107 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl = &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::Const {
-                        name: "list",
-                        vartype: HirType::Array {
-                            size: Some(&*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Number(3),
-                                pos: CodePlace::new(1, 14),
-                            })),
-                            arrtype: Box::new(HirType::Normal {
-                                name: "i32",
-                                pos: CodePlace::new(1, 16),
-                            }),
-                            pos: CodePlace::new(1, 13),
-                        },
-                        value: None,
-                        ispublic: false,
-                    },
-                    pos: CodePlace::new(1, 1),
-                });
+            stmt: HirStmt::Const {
+                name: "list",
+                vartype: HirType::Array {
+                    size: Some(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(3),
+                        pos: CodePlace::new(1, 14),
+                    })),
+                    arrtype: Box::new(HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 16),
+                    }),
+                    pos: CodePlace::new(1, 13),
+                },
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let assignhir = &*hirarena.alloc(HirNode::Stmt {
-                                                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(
-                                                        HirNode::Expr {
-                                                            expr: HirExpr::Assign {
-                                                                lhs: &*hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Variable(2),
-                                                                    pos: CodePlace::new(1, 21)
-                                                                }),
-                                                                rhs: &*hirarena.alloc(HirNode::Expr {
-                                                                    expr: HirExpr::Call {
-                                                                        func: &*hirarena.alloc(HirNode::Expr {
-                                                                            expr: HirExpr::Member {
-                                                                                obj: &*hirarena.alloc(HirNode::Expr {
-                                                                                    expr: HirExpr::Variable(2),
-                                                                                    pos: CodePlace::new(1, 21)
-                                                                                }),
-                                                                                field: "next",
-                                                                                dereferencing: false,
-                                                                            },
-                                                                            pos: CodePlace::new(1, 21)
-                                                                        }),
-                                                                        args: Vec::new(),
-                                                                    },
-                                                                    pos: CodePlace::new(1, 21)
-                                                                }),
-                                                            },
-                                                            pos: CodePlace::new(1, 21),
-                                                        }
-                                                    )),
-                                                    pos: CodePlace::new(1, 21),
-                                                });
-        let foreachbody = &*hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
-                                        stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Block(vec![
-                                                assignhir,
-                                            ]),
-                                            pos: CodePlace::new(1, 21),
-                                        })),
-                                        pos: CodePlace::new(1, 21),
-                                    }),]),
-                                    pos: CodePlace::new(1, 21),
-                                });
-        let foreachblock = &*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Block(vec![assignhir, &*hirarena.alloc(HirNode::Stmt {
-                            stmt: HirStmt::While {
-                                cond: &*hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Binary {
-                                        op: "!=".to_string(),
-                                        left: &*hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Variable(2),
-                                            pos: CodePlace::new(1, 21),
-                                        }),
-                                        right: &*hirarena.alloc(HirNode::Expr {
-                                            expr: HirExpr::Null,
-                                            pos: CodePlace::new(1, 21),
-                                        }),
-                                    },
-                                    pos: CodePlace::new(1, 21),
-                                }),
-                                body: foreachbody,
-                            },
-                            pos: CodePlace::new(1, 21),
-                        })]),
+            stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                expr: HirExpr::Assign {
+                    lhs: &*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Variable(2),
                         pos: CodePlace::new(1, 21),
-                    });
-        let correcthir = (vec![
-                vardecl,
-                &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::ExprStmt(foreachblock),
+                    }),
+                    rhs: &*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Call {
+                            func: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Member {
+                                    obj: &*hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Variable(2),
+                                        pos: CodePlace::new(1, 21),
+                                    }),
+                                    field: "next",
+                                    dereferencing: false,
+                                },
+                                pos: CodePlace::new(1, 21),
+                            }),
+                            args: Vec::new(),
+                        },
+                        pos: CodePlace::new(1, 21),
+                    }),
+                },
+                pos: CodePlace::new(1, 21),
+            })),
+            pos: CodePlace::new(1, 21),
+        });
+        let foreachbody = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(vec![&*hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Block(vec![assignhir]),
                     pos: CodePlace::new(1, 21),
-                })
-            ], vec![Some(vardecl)], vec![None, Some(foreachblock), Some(foreachbody)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+                })),
+                pos: CodePlace::new(1, 21),
+            })]),
+            pos: CodePlace::new(1, 21),
+        });
+        let foreachblock = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                expr: HirExpr::Block(vec![
+                    assignhir,
+                    &*hirarena.alloc(HirNode::Stmt {
+                        stmt: HirStmt::While {
+                            cond: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Binary {
+                                    op: "!=".to_string(),
+                                    left: &*hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Variable(2),
+                                        pos: CodePlace::new(1, 21),
+                                    }),
+                                    right: &*hirarena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Null,
+                                        pos: CodePlace::new(1, 21),
+                                    }),
+                                },
+                                pos: CodePlace::new(1, 21),
+                            }),
+                            body: foreachbody,
+                        },
+                        pos: CodePlace::new(1, 21),
+                    }),
+                ]),
+                pos: CodePlace::new(1, 21),
+            })),
+            pos: CodePlace::new(1, 21),
+        });
+        let correcthir = (
+            vec![vardecl, foreachblock],
+            vec![Some(vardecl)],
+            vec![None, Some(foreachblock), Some(foreachbody)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -2001,77 +2582,85 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl1 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "pi",
-                    vartype: HirType::Normal {
-                        name: "f64",
-                        pos: CodePlace::new(1, 11),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::FloatingPoint(3.14),
-                        pos: CodePlace::new(1, 17),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "pi",
+                vartype: HirType::Normal {
+                    name: "f64",
+                    pos: CodePlace::new(1, 11),
                 },
-                pos: CodePlace::new(1, 1),
-            });
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::FloatingPoint(3.14),
+                    pos: CodePlace::new(1, 17),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let vardecl2 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "txt",
-                    vartype: HirType::Normal {
-                        name: "string",
-                        pos: CodePlace::new(1, 34),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::StrLiteral(Cow::Borrowed(b"Hello, world!")),
-                        pos: CodePlace::new(1, 43),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "txt",
+                vartype: HirType::Normal {
+                    name: "string",
+                    pos: CodePlace::new(1, 34),
                 },
-                pos: CodePlace::new(1, 23),
-            });
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::StrLiteral(Cow::Borrowed(b"Hello, world!")),
+                    pos: CodePlace::new(1, 43),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 23),
+        });
         let vardecl3 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "boolean",
-                    vartype: HirType::Normal {
-                        name: "bool",
-                        pos: CodePlace::new(1, 75),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Boolean(true),
-                        pos: CodePlace::new(1, 82),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "boolean",
+                vartype: HirType::Normal {
+                    name: "bool",
+                    pos: CodePlace::new(1, 75),
                 },
-                pos: CodePlace::new(1, 60),
-            });
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Boolean(true),
+                    pos: CodePlace::new(1, 82),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 60),
+        });
         let vardecl4 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "character",
-                    vartype: HirType::Normal {
-                        name: "u8",
-                        pos: CodePlace::new(1, 105),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::CharLiteral(b'A'),
-                        pos: CodePlace::new(1, 110),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "character",
+                vartype: HirType::Normal {
+                    name: "u8",
+                    pos: CodePlace::new(1, 105),
                 },
-                pos: CodePlace::new(1, 88),
-            });
-        let correcthir = (vec![
-            vardecl1,
-            vardecl2,
-            vardecl3,
-            vardecl4,
-        ], vec![Some(vardecl1), Some(vardecl2), Some(vardecl3), Some(vardecl4)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::CharLiteral(b'A'),
+                    pos: CodePlace::new(1, 110),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 88),
+        });
+        let correcthir = (
+            vec![vardecl1, vardecl2, vardecl3, vardecl4],
+            vec![
+                Some(vardecl1),
+                Some(vardecl2),
+                Some(vardecl3),
+                Some(vardecl4),
+            ],
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -2082,57 +2671,62 @@ mod tests {
         let (mut symtable, mut definitions, mut scopes) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl1 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "box",
-                    vartype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 12),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Unary {
-                            op: "-".to_string(),
-                            expr: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Number(123),
-                                pos: CodePlace::new(1, 19),
-                            }),
-                        },
-                        pos: CodePlace::new(1, 18),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "box",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 12),
                 },
-                pos: CodePlace::new(1, 1),
-            });
-        let vardecl2 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "newowner",
-                    vartype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 40),
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Unary {
+                        op: "-".to_string(),
+                        expr: &*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(123),
+                            pos: CodePlace::new(1, 19),
+                        }),
                     },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Move(&*hirarena.alloc(HirNode::Expr {
+                    pos: CodePlace::new(1, 18),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let vardecl2 = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Const {
+                name: "newowner",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 40),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Move(&*hirarena.alloc(HirNode::Expr {
                         expr: HirExpr::Dereference(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Variable(0),
-                        pos: CodePlace::new(1, 52),
-                    })),
+                            expr: HirExpr::Variable(0),
+                            pos: CodePlace::new(1, 52),
+                        })),
                         pos: CodePlace::new(1, 51),
                     })),
-                        pos: CodePlace::new(1, 46),
-                    })),
-                    ispublic: false,
-                },
-                pos: CodePlace::new(1, 24),
-            });
-        let correcthir = (vec![
-            vardecl1,
-            vardecl2,
-        ], vec![Some(vardecl1), Some(vardecl2)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopes).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+                    pos: CodePlace::new(1, 46),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 24),
+        });
+        let correcthir = (
+            vec![vardecl1, vardecl2],
+            vec![Some(vardecl1), Some(vardecl2)],
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -2143,58 +2737,63 @@ mod tests {
         let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let vardecl1 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "box",
-                    vartype: HirType::Normal {
-                        name: "i32",
-                        pos: CodePlace::new(1, 12),
-                    },
-                    value: None,
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "box",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 12),
                 },
-                pos: CodePlace::new(1, 1),
-            });
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
         let vardecl2 = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::Const {
-                    name: "bit",
-                    vartype: HirType::Normal {
-                        name: "u32",
-                        pos: CodePlace::new(1, 28),
-                    },
-                    value: Some(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Index {
-                            obj: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Member {
-                                    obj: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable(0),
-                                        pos: CodePlace::new(1, 34),
-                                    }),
-                                    field: "bits",
-                                    dereferencing: false,
-                                },
-                                pos: CodePlace::new(1, 38),
-                            }),
-                            index: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Number(0),
-                                pos: CodePlace::new(1, 43),
-                            }),
-                        },
-                        pos: CodePlace::new(1, 43),
-                    })),
-                    ispublic: false,
+            stmt: HirStmt::Const {
+                name: "bit",
+                vartype: HirType::Normal {
+                    name: "u32",
+                    pos: CodePlace::new(1, 28),
                 },
-                pos: CodePlace::new(1, 17),
-            });
-        let correcthir = (vec![
-            vardecl1,
-            vardecl2,
-        ], vec![Some(vardecl1), Some(vardecl2)], vec![None]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopetable).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Index {
+                        obj: &*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Member {
+                                obj: &*hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Variable(0),
+                                    pos: CodePlace::new(1, 34),
+                                }),
+                                field: "bits",
+                                dereferencing: false,
+                            },
+                            pos: CodePlace::new(1, 38),
+                        }),
+                        index: &*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(0),
+                            pos: CodePlace::new(1, 43),
+                        }),
+                    },
+                    pos: CodePlace::new(1, 43),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 17),
+        });
+        let correcthir = (
+            vec![vardecl1, vardecl2],
+            vec![Some(vardecl1), Some(vardecl2)],
+            vec![None],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -2205,47 +2804,58 @@ mod tests {
         let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let fncbody = &*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Block(Vec::new()),
-                        pos: CodePlace::new(1, 15),
-                    });
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 15),
+        });
         let fncdecl = &*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::FunctionDefinition {
-                    name: "x",
-                    arguments: vec![("a", HirType::Normal {
+            stmt: HirStmt::FunctionDefinition {
+                name: "x",
+                arguments: vec![(
+                    "a",
+                    HirType::Normal {
                         name: "i32",
                         pos: CodePlace::new(1, 9),
-                    })],
-                    returntype: None,
-                    body: fncbody,
-                    ispublic: false,
-                    generics: Vec::new(),
-                },
-                pos: CodePlace::new(1, 1),
-            });
-        let correcthir = (vec![
-            fncdecl,
-            &*&*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                            expr: HirExpr::Call {
-                                func: &*hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Variable(0),
-                                    pos: CodePlace::new(1, 17),
-                                }),
-                                args: vec![&*hirarena.alloc(HirNode::Expr {
-                                    expr: HirExpr::Number(314),
-                                    pos: CodePlace::new(1, 19),
-                                })],
-                            },
-                            pos: CodePlace::new(1, 18),
-                        })),
-                pos: CodePlace::new(1, 1),
-            }),
-        ], vec![Some(&*fncdecl)], vec![None, Some(&*fncbody)]);
-        let hir = asttohir(&hirarena, &asts, &mut symtable, &mut definitions, &mut scopetable).unwrap();
-
-        assert_eq!(
-            hir,
-            correcthir
+                    },
+                )],
+                returntype: None,
+                body: fncbody,
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![
+                fncdecl,
+                &*&*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Call {
+                            func: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Variable(0),
+                                pos: CodePlace::new(1, 17),
+                            }),
+                            args: vec![&*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Number(314),
+                                pos: CodePlace::new(1, 19),
+                            })],
+                        },
+                        pos: CodePlace::new(1, 18),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
+            vec![Some(&*fncdecl), Some(&*fncdecl)],
+            vec![None, Some(&*fncdecl), Some(&*fncbody)],
         );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
     }
 }

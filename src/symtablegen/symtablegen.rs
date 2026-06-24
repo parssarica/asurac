@@ -147,6 +147,17 @@ pub fn gensymtable<'a, 'src>(
                         },
                     });
                 }
+                Node::Stmt(Stmt::Foreach { .. }) => {
+                    let scopeid = ScopeId {
+                        scopenum: scopes.len() + 1,
+                        isglobal: false,
+                    };
+                    scopes.push(Some(n));
+                    symboltable.push(Scope {
+                        scopeid: scopeid,
+                        symbols: Vec::new(),
+                    });
+                }
                 _ if level == 0 => match gensym(
                     n,
                     definitions.len(),
@@ -952,6 +963,55 @@ mod tests {
                         },
                         _ => unreachable!(),
                     }
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn gensymtable_test11() {
+        let arena = Arena::new();
+        let tokens = lexer(b"foreach (x: i32 in arr) {}").unwrap();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts);
+        let scopeid1 = ScopeId {
+            scopenum: 0,
+            isglobal: true,
+        };
+        let scopeid2 = ScopeId {
+            scopenum: 1,
+            isglobal: false,
+        };
+        let scopeid3 = ScopeId {
+            scopenum: 2,
+            isglobal: false,
+        };
+
+        assert_eq!(
+            symtable.unwrap(),
+            (
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: Vec::new(),
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: Vec::new(),
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: Vec::new(),
+                    },
+                ],
+                Vec::new(),
+                vec![
+                    None,
+                    Some(asts[0]),
+                    match asts[0] {
+                        Node::Stmt(Stmt::Foreach { body, .. }) => Some(body),
+                        _ => unreachable!(),
+                    },
                 ]
             )
         );
