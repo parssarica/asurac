@@ -23,6 +23,7 @@ pub struct Scope {
 
 #[derive(Debug, PartialEq, Clone)]
 pub enum SymbolKind {
+    ForeachLoop,
     Function,
     Overload,
     Parameter,
@@ -100,6 +101,12 @@ fn gensym<'a, 'src>(
             name: format!("operator{}", op),
             scopeid: scopeid,
         })),
+        Node::Stmt(Stmt::Foreach { .. }) => Some(Ok(Symbol {
+            kind: SymbolKind::ForeachLoop,
+            id: id,
+            name: "".to_string(),
+            scopeid: scopeid,
+        })),
         _ => None,
     }
 }
@@ -129,33 +136,42 @@ pub fn gensymtable<'a, 'src>(
                         isglobal: false,
                     };
                     scopes.push(Some(n));
+                    let symbols = {
+                        let mut syms: Vec<Symbol> = Vec::new();
+                        for sym in expr {
+                            match gensym(sym, definitions.len(), false, scopeid.clone()) {
+                                Some(Ok(symentry)) => {
+                                    match symentry.kind {
+                                        SymbolKind::ForeachLoop => {
+                                            let scopeid = ScopeId {
+                                                scopenum: scopes.len() + 1,
+                                                isglobal: false,
+                                            };
+                                            scopes.push(Some(n));
+                                            symboltable.push(Scope {
+                                                scopeid: scopeid.clone(),
+                                                symbols: vec![Symbol {
+                                                    kind: SymbolKind::ForeachLoop,
+                                                    id: definitions.len() - 1,
+                                                    name: "".to_string(),
+                                                    scopeid: scopeid,
+                                                }],
+                                            });
+                                        }
+                                        _ => (),
+                                    }
+                                    definitions.push(Some(sym));
+                                    syms.push(symentry);
+                                }
+                                Some(Err(e)) => errs.push(e),
+                                _ => (),
+                            }
+                        }
+                        syms
+                    };
                     symboltable.push(Scope {
                         scopeid: scopeid.clone(),
-                        symbols: {
-                            let mut syms: Vec<Symbol> = Vec::new();
-                            for sym in expr {
-                                match gensym(sym, definitions.len(), false, scopeid.clone()) {
-                                    Some(Ok(symentry)) => {
-                                        definitions.push(Some(sym));
-                                        syms.push(symentry);
-                                    }
-                                    Some(Err(e)) => errs.push(e),
-                                    _ => (),
-                                }
-                            }
-                            syms
-                        },
-                    });
-                }
-                Node::Stmt(Stmt::Foreach { .. }) => {
-                    let scopeid = ScopeId {
-                        scopenum: scopes.len() + 1,
-                        isglobal: false,
-                    };
-                    scopes.push(Some(n));
-                    symboltable.push(Scope {
-                        scopeid: scopeid,
-                        symbols: Vec::new(),
+                        symbols: symbols,
                     });
                 }
                 _ if level == 0 => match gensym(
@@ -284,6 +300,16 @@ pub fn gensymtable<'a, 'src>(
 
                                     parameters
                                 },
+                            });
+                        } else if sym.kind == SymbolKind::ForeachLoop {
+                            let scopeid = ScopeId {
+                                scopenum: scopes.len() + 1,
+                                isglobal: false,
+                            };
+                            scopes.push(Some(n));
+                            symboltable.push(Scope {
+                                scopeid: scopeid.clone(),
+                                symbols: Vec::new(),
                             });
                         }
                     }
@@ -993,7 +1019,12 @@ mod tests {
                 vec![
                     Scope {
                         scopeid: scopeid1.clone(),
-                        symbols: Vec::new(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::ForeachLoop,
+                            id: 0,
+                            name: "".to_string(),
+                            scopeid: scopeid1.clone(),
+                        }],
                     },
                     Scope {
                         scopeid: scopeid2.clone(),
@@ -1004,7 +1035,7 @@ mod tests {
                         symbols: Vec::new(),
                     },
                 ],
-                Vec::new(),
+                vec![Some(asts[0])],
                 vec![
                     None,
                     Some(asts[0]),

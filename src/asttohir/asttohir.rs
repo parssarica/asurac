@@ -216,8 +216,8 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
     arena: &'hir Arena<HirNode<'hir, 'src>>,
     ty: &Type<'ast, 'src>,
     symtable: &'sym mut Vec<Scope>,
-    definitions: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
-    scopes: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
+    definitions: &'sym Vec<Option<&'ast Node<'ast, 'src>>>,
+    scopes: &'sym Vec<Option<&'ast Node<'ast, 'src>>>,
     hirdefinitions: &'symhir mut Vec<Option<&'hir HirNode<'hir, 'src>>>,
     hirscopes: &'symhir mut Vec<Option<&'hir HirNode<'hir, 'src>>>,
 ) -> Result<HirType<'hir, 'src>, Vec<(AstToHirLoweringError<'src>, CodePlace)>> {
@@ -422,8 +422,8 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
     arena: &'hir Arena<HirNode<'hir, 'src>>,
     astnode: &'ast Node<'ast, 'src>,
     symtable: &'sym mut Vec<Scope>,
-    definitions: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
-    scopes: &'sym mut Vec<Option<&'ast Node<'ast, 'src>>>,
+    definitions: &'sym Vec<Option<&'ast Node<'ast, 'src>>>,
+    scopes: &'sym Vec<Option<&'ast Node<'ast, 'src>>>,
     hirdefinitions: &'symhir mut Vec<Option<&'hir HirNode<'hir, 'src>>>,
     hirscopes: &'symhir mut Vec<Option<&'hir HirNode<'hir, 'src>>>,
     level: usize,
@@ -971,17 +971,48 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             body,
             pos,
         }) => {
-            let mut scopeoptional = symtable.iter_mut().find(|x| x.scopeid.scopenum == level);
-            let scope = scopeoptional.as_mut().unwrap();
-            definitions.push(None);
-            scope.symbols.push(Symbol {
-                kind: SymbolKind::Mut,
-                id: definitions.len(),
-                name: variable.to_string(),
-                scopeid: scope.scopeid.clone(),
-            });
+            hirdefinitions[{
+                let mut scope = symtable.iter_mut().find(|x| x.scopeid.scopenum == level);
+                let mut symopt = scope
+                    .as_mut()
+                    .unwrap()
+                    .symbols
+                    .iter_mut()
+                    .find(|x| x.kind == SymbolKind::ForeachLoop);
+                let sym = symopt.as_mut().unwrap();
+                sym.kind = SymbolKind::Mut;
+                sym.name = variable.to_string();
+                sym.id
+            }] = Some(arena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Mut {
+                    name: variable,
+                    vartype: lower_type(
+                        arena,
+                        vartype,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                    )?,
+                    value: None,
+                    ispublic: false,
+                },
+                pos: *pos,
+            }));
+
             let varsym = findsym(symtable, variable, level, *pos)?.0;
             let varsymsymid = varsym.id;
+            let lowerediter = lowertohir(
+                arena,
+                iter,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level + 1,
+            )?;
             let foreachblock = arena.alloc(HirNode::Expr {
                 expr: HirExpr::Block({
                     let mut stmts: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
@@ -1014,10 +1045,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                             expr: HirExpr::Call {
                                                 func: arena.alloc(HirNode::Expr {
                                                     expr: HirExpr::Member {
-                                                        obj: arena.alloc(HirNode::Expr {
-                                                            expr: HirExpr::Variable(varsymsymid),
-                                                            pos: *pos,
-                                                        }),
+                                                        obj: lowertohir(
+                                                            arena,
+                                                            iter,
+                                                            symtable,
+                                                            definitions,
+                                                            scopes,
+                                                            hirdefinitions,
+                                                            hirscopes,
+                                                            level + 2,
+                                                        )?,
                                                         field: "next",
                                                         dereferencing: false,
                                                     },
@@ -1041,11 +1078,11 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 }),
                 pos: *pos,
             });
-            let mut i = 0;
 
-            for scope in &*scopes {
+            i = 0;
+            for scope in scopes {
                 if let Some(astscope) = scope {
-                    if std::ptr::eq(*body, *astscope) {
+                    if hirscopes[i].is_none() && std::ptr::eq(*body, *astscope) {
                         hirscopes[i] = Some(foreachblock);
                     }
                 }
@@ -1066,10 +1103,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                         expr: HirExpr::Call {
                                             func: arena.alloc(HirNode::Expr {
                                                 expr: HirExpr::Member {
-                                                    obj: arena.alloc(HirNode::Expr {
-                                                        expr: HirExpr::Variable(varsymsymid),
-                                                        pos: *pos,
-                                                    }),
+                                                    obj: lowerediter,
                                                     field: "next",
                                                     dereferencing: false,
                                                 },
@@ -1420,7 +1454,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
     i = 0;
     for definition in definitions {
         if let Some(def) = definition {
-            if std::ptr::eq(astnode, *def) {
+            if hirdefinitions[i].is_none() && std::ptr::eq(astnode, *def) {
                 hirdefinitions[i] = Some(lowered);
             }
         }
@@ -1430,7 +1464,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
     i = 0;
     for scope in scopes {
         if let Some(astscope) = scope {
-            if std::ptr::eq(astnode, *astscope) {
+            if hirscopes[i].is_none() && std::ptr::eq(astnode, *astscope) {
                 hirscopes[i] = Some(lowered);
             }
         }
@@ -2493,7 +2527,7 @@ mod tests {
             stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
                 expr: HirExpr::Assign {
                     lhs: &*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Variable(2),
+                        expr: HirExpr::Variable(1),
                         pos: CodePlace::new(1, 21),
                     }),
                     rhs: &*hirarena.alloc(HirNode::Expr {
@@ -2501,8 +2535,8 @@ mod tests {
                             func: &*hirarena.alloc(HirNode::Expr {
                                 expr: HirExpr::Member {
                                     obj: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable(2),
-                                        pos: CodePlace::new(1, 21),
+                                        expr: HirExpr::Variable(0),
+                                        pos: CodePlace::new(1, 42),
                                     }),
                                     field: "next",
                                     dereferencing: false,
@@ -2538,7 +2572,7 @@ mod tests {
                                 expr: HirExpr::Binary {
                                     op: "!=".to_string(),
                                     left: &*hirarena.alloc(HirNode::Expr {
-                                        expr: HirExpr::Variable(2),
+                                        expr: HirExpr::Variable(1),
                                         pos: CodePlace::new(1, 21),
                                     }),
                                     right: &*hirarena.alloc(HirNode::Expr {
@@ -2559,7 +2593,21 @@ mod tests {
         });
         let correcthir = (
             vec![vardecl, foreachblock],
-            vec![Some(vardecl)],
+            vec![
+                Some(vardecl),
+                Some(&*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::Mut {
+                        name: "step",
+                        vartype: HirType::Normal {
+                            name: "i32",
+                            pos: CodePlace::new(1, 35),
+                        },
+                        value: None,
+                        ispublic: false,
+                    },
+                    pos: CodePlace::new(1, 21),
+                })),
+            ],
             vec![None, Some(foreachblock), Some(foreachbody)],
         );
         let hir = asttohir(
