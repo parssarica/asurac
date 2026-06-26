@@ -598,6 +598,33 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             },
             pos: *pos,
         }),
+        Node::Expr(Expr::New { islocal, ty, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::New {
+                islocal: *islocal,
+                ty: match ty {
+                    Either::Left(n) => Either::Left(lower_type(
+                        arena,
+                        n,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                    )?),
+                    Either::Right(n) => Either::Right(lowertohir(
+                        arena,
+                        n,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        level,
+                    )?),
+                },
+            },
+            pos: *pos,
+        }),
         Node::Expr(Expr::StructObj {
             structobj,
             fields,
@@ -2943,6 +2970,7 @@ mod tests {
 
         assert_eq!(hir, correcthir);
     }
+
     #[test]
     fn ast_to_hir_lowering_test22() {
         let tokens = lexer(b"struct X { a: i32; } X { a: 314, };").unwrap();
@@ -2984,6 +3012,85 @@ mod tests {
                             )],
                         },
                         pos: CodePlace::new(1, 24),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
+            vec![Some(structdecl)],
+            vec![None],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test23() {
+        let tokens = lexer(b"struct X { a: i32; } new X { a: 5 }; local new i32;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let structdecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Struct {
+                name: "X",
+                fields: vec![(
+                    "a",
+                    HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 15),
+                    },
+                    false,
+                )],
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![
+                structdecl,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::New {
+                            islocal: false,
+                            ty: Either::Right(&*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::StructObj {
+                                    structobj: 0,
+                                    fields: vec![(
+                                        "a",
+                                        &*hirarena.alloc(HirNode::Expr {
+                                            expr: HirExpr::Number(5),
+                                            pos: CodePlace::new(1, 33),
+                                        }),
+                                    )],
+                                },
+                                pos: CodePlace::new(1, 28),
+                            })),
+                        },
+                        pos: CodePlace::new(1, 22),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::New {
+                            islocal: true,
+                            ty: Either::Left(HirType::Normal {
+                                name: "i32",
+                                pos: CodePlace::new(1, 48),
+                            }),
+                        },
+                        pos: CodePlace::new(1, 38),
                     })),
                     pos: CodePlace::new(1, 1),
                 }),
