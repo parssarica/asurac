@@ -9,7 +9,7 @@ pub struct Container generic T {
 fn process_registry(id: i32) -> result<Container<string>*, i32> {
     if (id < 0) { return 403; }
     
-    mut c: Container<string>* = new Container<string> { 
+    mut c: Container<string>* = new Container { 
         id: id, 
         payload: "Initial Payload",
         data: new vec<string> 
@@ -57,7 +57,7 @@ fn main() -> i32 {
         value(v) => v,
         fail(e)  => {
             printfln("Fallback activation due to error: %d", e);
-            yield new Container<string> { id: 0, payload: "Fallback", data: new vec<string> };
+            yield new Container { id: 0, payload: "Fallback", data: new vec<string> };
         }
     };
     defer {

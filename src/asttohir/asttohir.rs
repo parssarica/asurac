@@ -109,8 +109,7 @@ pub enum HirExpr<'hir, 'src> {
         ty: Either<HirType<'hir, 'src>, &'hir HirNode<'hir, 'src>>,
     },
     StructObj {
-        structobjscope: usize,
-        structobjsymnum: usize,
+        structobj: usize,
         fields: Vec<(&'src str, &'hir HirNode<'hir, 'src>)>,
     },
     Member {
@@ -596,6 +595,44 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
 
                     hirargs
                 },
+            },
+            pos: *pos,
+        }),
+        Node::Expr(Expr::StructObj {
+            structobj,
+            fields,
+            pos,
+        }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::StructObj {
+                structobj: match structobj {
+                    Node::Expr(Expr::Member { field, pos, .. })
+                    | Node::Expr(Expr::Ident { expr: field, pos }) => {
+                        findsym(symtable, field, level, *pos)?.0.id
+                    }
+                    _ => unreachable!(),
+                },
+                fields: fields
+                    .into_iter()
+                    .map(|field| {
+                        let lowered = lowertohir(
+                            arena,
+                            field.1,
+                            symtable,
+                            definitions,
+                            scopes,
+                            hirdefinitions,
+                            hirscopes,
+                            level,
+                        );
+                        if let Ok(hir) = lowered {
+                            Some((field.0, hir))
+                        } else {
+                            None
+                        }
+                    })
+                    .filter(|x| x.is_some())
+                    .map(|x| x.unwrap())
+                    .collect(),
             },
             pos: *pos,
         }),
@@ -2894,6 +2931,65 @@ mod tests {
             ],
             vec![Some(&*fncdecl), Some(&*fncdecl)],
             vec![None, Some(&*fncdecl), Some(&*fncbody)],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+    #[test]
+    fn ast_to_hir_lowering_test22() {
+        let tokens = lexer(b"struct X { a: i32; } X { a: 314, };").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let structdecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Struct {
+                name: "X",
+                fields: vec![(
+                    "a",
+                    HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 15),
+                    },
+                    false,
+                )],
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![
+                structdecl,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::StructObj {
+                            structobj: 0,
+                            fields: vec![(
+                                "a",
+                                hirarena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Number(314),
+                                    pos: CodePlace::new(1, 29),
+                                }),
+                            )],
+                        },
+                        pos: CodePlace::new(1, 24),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
+            vec![Some(structdecl)],
+            vec![None],
         );
         let hir = asttohir(
             &hirarena,
