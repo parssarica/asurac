@@ -239,11 +239,7 @@ pub enum Expr<'a, 'src> {
     },
     Attempt {
         value: &'a Node<'a, 'src>,
-        valuename: Option<&'src str>,
-        valueexpr: &'a Node<'a, 'src>,
-        isnull: bool,
-        failname: Option<&'src str>,
-        nullfailexpr: &'a Node<'a, 'src>,
+        attempts: Vec<(AttemptType<'src>, &'a Node<'a, 'src>)>,
         pos: CodePlace,
     },
     Default {
@@ -346,6 +342,14 @@ pub enum MatchType<'a, 'src> {
         pos: CodePlace,
     },
     AnyMatch(CodePlace),
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum AttemptType<'src> {
+    ValueMatch(Option<&'src str>),
+    FailMatch(Option<&'src str>),
+    NullMatch,
+    AnyMatch,
 }
 
 impl<'a, 'src> Node<'a, 'src> {
@@ -506,14 +510,14 @@ impl<'a, 'src> Node<'a, 'src> {
                 expr.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Attempt {
-                value,
-                valueexpr,
-                nullfailexpr,
-                ..
+                value, attempts, ..
             }) => {
                 value.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
-                valueexpr.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
-                nullfailexpr.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
+                for attempt in attempts {
+                    attempt
+                        .1
+                        .travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
+                }
             }
             Node::Expr(Expr::Default { expr, .. }) => {
                 expr.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
@@ -2405,117 +2409,95 @@ fn parse_attempt<'a, 'src>(
         }
     }
 
-    let mut valuename: Option<&'src str> = None;
-    let mut valueexpr: Option<&'a Node<'a, 'src>> = None;
-    let mut isnull: Option<bool> = None;
-    let mut failname: Option<&'src str> = None;
-    let mut nullfailexpr: Option<&'a Node<'a, 'src>> = None;
+    let mut attempts: Vec<(AttemptType<'src>, &'a Node<'a, 'src>)> = Vec::new();
+    let mut attemptname: Option<&'src str> = None;
+    let mut attempttype: Option<AttemptType<'src>>;
 
     tokprog += 2;
 
     while *gettok!(tokens, tokprog) != TokenType::RightCurlyBracket {
+        attempttype = None;
         match tokens[tokprog].toktype {
-            TokenType::Ident(s) => {
-                match s {
-                    "value" | "fail" => {
-                        match *gettok!(tokens, tokprog + 1) {
-                            TokenType::LeftParenthesis => (),
-                            _ => {
-                                errs.push((
-                                    ParserError::UnexpectedToken,
-                                    tokens[tokprog + 1].place,
-                                ));
-                            }
+            TokenType::Ident(s) => match s {
+                "value" | "fail" => {
+                    match *gettok!(tokens, tokprog + 1) {
+                        TokenType::LeftParenthesis => (),
+                        _ => {
+                            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
                         }
-
-                        match *gettok!(tokens, tokprog + 2) {
-                            TokenType::Ident(n) => {
-                                if s == "value" {
-                                    if valuename.is_some() {
-                                        errs.push((
-                                            ParserError::FieldUsedAgain,
-                                            tokens[tokprog].place,
-                                        ));
-                                    }
-                                    valuename = Some(n);
-                                } else {
-                                    if isnull.is_some() {
-                                        errs.push((
-                                            ParserError::FieldUsedAgain,
-                                            tokens[tokprog].place,
-                                        ));
-                                    }
-                                    isnull = Some(false);
-                                    if failname.is_some() {
-                                        errs.push((
-                                            ParserError::FieldUsedAgain,
-                                            tokens[tokprog].place,
-                                        ));
-                                    }
-                                    failname = Some(n);
-                                }
-                            }
-                            TokenType::Underscore => (),
-                            _ => {
-                                errs.push((
-                                    ParserError::UnexpectedToken,
-                                    tokens[tokprog + 2].place,
-                                ));
-                            }
-                        }
-
-                        match *gettok!(tokens, tokprog + 3) {
-                            TokenType::RightParenthesis => (),
-                            _ => {
-                                errs.push((
-                                    ParserError::UnexpectedToken,
-                                    tokens[tokprog + 3].place,
-                                ));
-                            }
-                        }
-                        tokprog += 3;
                     }
-                    "null" => {
-                        if isnull.is_some() {
+
+                    match *gettok!(tokens, tokprog + 2) {
+                        TokenType::Ident(n) => {
+                            attemptname = Some(n);
+                        }
+                        TokenType::Underscore => (),
+                        _ => {
+                            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 2].place));
+                        }
+                    }
+
+                    match *gettok!(tokens, tokprog + 3) {
+                        TokenType::RightParenthesis => (),
+                        _ => {
+                            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 3].place));
+                        }
+                    }
+                    tokprog += 3;
+                    if s == "value" {
+                        for attempt in &attempts {
+                            if matches!(attempt.0, AttemptType::ValueMatch(..)) {
+                                errs.push((ParserError::FieldUsedAgain, tokens[tokprog].place));
+                            }
+                        }
+                        attempttype = Some(AttemptType::ValueMatch(attemptname));
+                    } else {
+                        for attempt in &attempts {
+                            if matches!(attempt.0, AttemptType::FailMatch(..)) {
+                                errs.push((ParserError::FieldUsedAgain, tokens[tokprog].place));
+                            }
+                        }
+                        attempttype = Some(AttemptType::FailMatch(attemptname));
+                    }
+                }
+                "null" => {
+                    for attempt in &attempts {
+                        if attempt.0 == AttemptType::NullMatch {
                             errs.push((ParserError::FieldUsedAgain, tokens[tokprog].place));
                         }
-                        isnull = Some(true);
                     }
-                    _ => errs.push((ParserError::UnexpectedField, tokens[tokprog].place)),
+                    attempttype = Some(AttemptType::NullMatch);
                 }
-                match *gettok!(tokens, tokprog + 1) {
-                    TokenType::FatArrow => (),
-                    _ => {
-                        errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
-                    }
-                }
-                let expr = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0);
-                let exprprog = if expr.is_err() {
-                    errs.extend(expr.as_ref().unwrap_err().iter().copied());
-                    skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
-                } else {
-                    expr.as_ref().unwrap().1
-                };
-                tokprog += exprprog + 2;
-                if expr.is_ok() {
-                    match s {
-                        "value" => valueexpr = Some(expr.unwrap().0),
-                        "fail" | "null" => nullfailexpr = Some(expr.unwrap().0),
-                        _ => unreachable!(),
-                    }
-                }
-            }
+                _ => errs.push((ParserError::UnexpectedField, tokens[tokprog].place)),
+            },
+            TokenType::Underscore => attempttype = Some(AttemptType::AnyMatch),
             _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
         }
+
+        match *gettok!(tokens, tokprog + 1) {
+            TokenType::FatArrow => (),
+            _ => {
+                errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
+            }
+        }
+
+        let expr = parse_expr(arena, gettokrange!(tokens, tokprog + 2..), 0);
+        let exprprog = if expr.is_err() {
+            errs.extend(expr.as_ref().unwrap_err().iter().copied());
+            skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
+        } else {
+            expr.as_ref().unwrap().1
+        };
+        tokprog += exprprog + 2;
+        if expr.is_ok() && attempttype.is_some() {
+            attempts.push((attempttype.unwrap(), expr.unwrap().0));
+        }
+
         match *gettok!(tokens, tokprog) {
             TokenType::Comma => tokprog += 1,
             TokenType::RightCurlyBracket => (),
             _ => errs.push((ParserError::NoToken, tokens[tokprog].place)),
         }
-    }
-
-    if valueexpr.is_none() || isnull.is_none() {
-        errs.push((ParserError::MissingField, tokens[0].place));
     }
 
     if errs.len() != 0 {
@@ -2524,11 +2506,7 @@ fn parse_attempt<'a, 'src>(
         Ok((
             arena.alloc(Node::Expr(Expr::Attempt {
                 value: name.unwrap().0,
-                valuename: valuename,
-                valueexpr: valueexpr.unwrap(),
-                isnull: isnull.unwrap(),
-                failname: failname,
-                nullfailexpr: nullfailexpr.unwrap(),
+                attempts: attempts,
                 pos: tokens[0].place,
             })),
             tokprog,
@@ -5858,17 +5836,22 @@ mod tests {
                         expr: "maybeval",
                         pos: CodePlace::new(1, 10)
                     })),
-                    valuename: Some("val"),
-                    valueexpr: arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(2, 20)
-                    })),
-                    isnull: true,
-                    failname: None,
-                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(3, 14)
-                    })),
+                    attempts: vec![
+                        (
+                            AttemptType::ValueMatch(Some("val")),
+                            arena.alloc(Node::Expr(Expr::Block {
+                                expr: Vec::new(),
+                                pos: CodePlace::new(2, 20)
+                            }))
+                        ),
+                        (
+                            AttemptType::NullMatch,
+                            arena.alloc(Node::Expr(Expr::Block {
+                                expr: Vec::new(),
+                                pos: CodePlace::new(3, 14)
+                            }))
+                        )
+                    ],
                     pos: CodePlace::new(1, 1),
                 })),
                 pos: CodePlace::new(1, 1)
@@ -5898,17 +5881,22 @@ mod tests {
                         expr: "maybeval",
                         pos: CodePlace::new(1, 10)
                     })),
-                    valuename: Some("val"),
-                    valueexpr: arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(2, 20)
-                    })),
-                    isnull: false,
-                    failname: Some("e"),
-                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(3, 17)
-                    })),
+                    attempts: vec![
+                        (
+                            AttemptType::ValueMatch(Some("val")),
+                            arena.alloc(Node::Expr(Expr::Block {
+                                expr: Vec::new(),
+                                pos: CodePlace::new(2, 20)
+                            })),
+                        ),
+                        (
+                            AttemptType::FailMatch(Some("e")),
+                            arena.alloc(Node::Expr(Expr::Block {
+                                expr: Vec::new(),
+                                pos: CodePlace::new(3, 17)
+                            })),
+                        ),
+                    ],
                     pos: CodePlace::new(1, 1),
                 })),
                 pos: CodePlace::new(1, 1)
@@ -5943,17 +5931,22 @@ mod tests {
                         expr: "maybeval",
                         pos: CodePlace::new(1, 25)
                     })),
-                    valuename: Some("val"),
-                    valueexpr: arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(2, 20)
-                    })),
-                    isnull: true,
-                    failname: None,
-                    nullfailexpr: arena.alloc(Node::Expr(Expr::Block {
-                        expr: Vec::new(),
-                        pos: CodePlace::new(3, 14)
-                    })),
+                    attempts: vec![
+                        (
+                            AttemptType::ValueMatch(Some("val")),
+                            arena.alloc(Node::Expr(Expr::Block {
+                                expr: Vec::new(),
+                                pos: CodePlace::new(2, 20)
+                            })),
+                        ),
+                        (
+                            AttemptType::NullMatch,
+                            arena.alloc(Node::Expr(Expr::Block {
+                                expr: Vec::new(),
+                                pos: CodePlace::new(3, 14)
+                            })),
+                        ),
+                    ],
                     pos: CodePlace::new(1, 16),
                 }))),
                 ispublic: false,
