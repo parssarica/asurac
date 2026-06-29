@@ -242,10 +242,6 @@ pub enum Expr<'a, 'src> {
         attempts: Vec<(AttemptType<'src>, &'a Node<'a, 'src>)>,
         pos: CodePlace,
     },
-    Default {
-        expr: &'a Node<'a, 'src>,
-        pos: CodePlace,
-    },
     Return {
         expr: &'a Node<'a, 'src>,
         pos: CodePlace,
@@ -519,9 +515,6 @@ impl<'a, 'src> Node<'a, 'src> {
                         .1
                         .travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
                 }
-            }
-            Node::Expr(Expr::Default { expr, .. }) => {
-                expr.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
             }
             Node::Expr(Expr::Return { expr, .. }) => {
                 expr.travel(&mut *fnc, &mut *cond, Some(self), recursionlevel + 1);
@@ -2950,24 +2943,6 @@ fn parse_expr<'a, 'src>(
 
             if expr.is_ok() {
                 Some(expr.unwrap().0)
-            } else {
-                None
-            }
-        }
-        TokenType::Keyword(s) if *s == "default" => {
-            let expr = parse_expr(arena, gettokrange!(tokens, 1..), 0);
-            i += if expr.is_err() {
-                errs.extend(expr.as_ref().unwrap_err().iter().copied());
-                skip_next(tokens, &safetoks)
-            } else {
-                expr.as_ref().unwrap().1
-            };
-
-            if expr.is_ok() {
-                Some(arena.alloc(Node::Expr(Expr::Default {
-                    expr: expr.unwrap().0,
-                    pos: tokens[0].place,
-                })))
             } else {
                 None
             }
@@ -5998,34 +5973,6 @@ mod tests {
                 })),
                 right: arena.alloc(Node::Expr(Expr::Ident {
                     expr: "explosionEffectGoesHere",
-                    pos: CodePlace::new(1, 14)
-                })),
-                pos: CodePlace::new(1, 14),
-            })),
-        );
-    }
-
-    #[test]
-    fn parse_or_default_test() {
-        let tokens = lexer(b"maybe_val or default explosionEffectGoesHere").unwrap();
-
-        let arena = Arena::new();
-
-        let output = parse_expr(&arena, &tokens, 0);
-
-        assert_eq!(
-            output.expect("Function failed for no reason.").0,
-            arena.alloc(Node::Expr(Expr::Binary {
-                op: Cow::Borrowed("or"),
-                left: arena.alloc(Node::Expr(Expr::Ident {
-                    expr: "maybe_val",
-                    pos: CodePlace::new(1, 1)
-                })),
-                right: arena.alloc(Node::Expr(Expr::Default {
-                    expr: arena.alloc(Node::Expr(Expr::Ident {
-                        expr: "explosionEffectGoesHere",
-                        pos: CodePlace::new(1, 22)
-                    })),
                     pos: CodePlace::new(1, 14)
                 })),
                 pos: CodePlace::new(1, 14),

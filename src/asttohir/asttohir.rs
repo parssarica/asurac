@@ -132,7 +132,6 @@ pub enum HirExpr<'hir, 'src> {
         value: &'hir HirNode<'hir, 'src>,
         attempts: Vec<(HirAttemptType<'src>, &'hir HirNode<'hir, 'src>)>,
     },
-    Default(&'hir HirNode<'hir, 'src>),
     Return(&'hir HirNode<'hir, 'src>),
     Panic(&'hir HirNode<'hir, 'src>),
     Match {
