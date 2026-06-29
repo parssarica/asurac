@@ -874,6 +874,58 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             },
             pos: *pos,
         }),
+        Node::Expr(Expr::IncrementPrefix { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::IncrementPrefix(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
+        Node::Expr(Expr::IncrementPostfix { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::IncrementPostfix(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
+        Node::Expr(Expr::DecrementPrefix { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::DecrementPrefix(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
+        Node::Expr(Expr::DecrementPostfix { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::DecrementPostfix(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
         Node::Expr(Expr::Array { expr, pos }) => arena.alloc(HirNode::Expr {
             expr: HirExpr::Array(
                 expr.iter()
@@ -3761,6 +3813,87 @@ mod tests {
             ],
             vec![Some(vardecl)],
             vec![None, Some(scope1), Some(scope2), Some(scope3)],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test28() {
+        let tokens = lexer(b"mut x: i32 = 5; x++; x--; ++x; --x;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let vardecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Mut {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 8),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 14),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![
+                vardecl,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::IncrementPostfix(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Variable(0),
+                            pos: CodePlace::new(1, 17),
+                        })),
+                        pos: CodePlace::new(1, 18),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::DecrementPostfix(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Variable(0),
+                            pos: CodePlace::new(1, 22),
+                        })),
+                        pos: CodePlace::new(1, 23),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::IncrementPrefix(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Variable(0),
+                            pos: CodePlace::new(1, 29),
+                        })),
+                        pos: CodePlace::new(1, 27),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::DecrementPrefix(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Variable(0),
+                            pos: CodePlace::new(1, 34),
+                        })),
+                        pos: CodePlace::new(1, 32),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
+            vec![Some(vardecl)],
+            vec![None],
         );
         let hir = asttohir(
             &hirarena,
