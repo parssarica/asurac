@@ -1,5 +1,5 @@
 use crate::common::Either;
-use crate::parser::parser::{Expr, MatchType, Node, Stmt, Type};
+use crate::parser::parser::{AttemptType, Expr, MatchType, Node, Stmt, Type};
 use crate::symtablegen::symtablegen::{Scope, Symbol, SymbolKind};
 use crate::CodePlace;
 use std::borrow::Cow;
@@ -130,11 +130,7 @@ pub enum HirExpr<'hir, 'src> {
     Dereference(&'hir HirNode<'hir, 'src>),
     Attempt {
         value: &'hir HirNode<'hir, 'src>,
-        valuename: Option<(usize, usize)>,
-        valueexpr: &'hir HirNode<'hir, 'src>,
-        isnull: bool,
-        failname: Option<(usize, usize)>,
-        nullfailexpr: &'hir HirNode<'hir, 'src>,
+        attempts: Vec<(HirAttemptType<'src>, &'hir HirNode<'hir, 'src>)>,
     },
     Default(&'hir HirNode<'hir, 'src>),
     Return(&'hir HirNode<'hir, 'src>),
@@ -209,9 +205,26 @@ pub enum HirMatchType<'hir, 'src> {
     AnyMatch(CodePlace),
 }
 
+#[derive(PartialEq, Debug, Clone)]
+pub enum HirAttemptType<'src> {
+    ValueMatch(Option<&'src str>),
+    FailMatch(Option<&'src str>),
+    NullMatch,
+    AnyMatch,
+}
+
 #[derive(PartialEq, Debug, Clone, Copy)]
 pub enum AstToHirLoweringError<'src> {
     SymbolNotFound(&'src str),
+}
+
+fn lower_attempt_type<'src>(attempttype: &AttemptType<'src>) -> HirAttemptType<'src> {
+    match attempttype {
+        AttemptType::ValueMatch(s) => HirAttemptType::ValueMatch(*s),
+        AttemptType::FailMatch(s) => HirAttemptType::FailMatch(*s),
+        AttemptType::NullMatch => HirAttemptType::NullMatch,
+        AttemptType::AnyMatch => HirAttemptType::AnyMatch,
+    }
 }
 
 fn lowermatch<'ast, 'hir, 'src, 'sym, 'symhir>(
@@ -957,6 +970,46 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     level,
                 )?,
+            },
+            pos: *pos,
+        }),
+        Node::Expr(Expr::Attempt {
+            value,
+            attempts,
+            pos,
+        }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Attempt {
+                value: lowertohir(
+                    arena,
+                    value,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    level,
+                )?,
+                attempts: {
+                    let mut hirattempts: Vec<(HirAttemptType<'src>, &'hir HirNode<'hir, 'src>)> =
+                        Vec::new();
+                    for attempt in attempts {
+                        hirattempts.push((
+                            lower_attempt_type(&attempt.0),
+                            lowertohir(
+                                arena,
+                                attempt.1,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                                level,
+                            )?,
+                        ));
+                    }
+
+                    hirattempts
+                },
             },
             pos: *pos,
         }),
@@ -3637,6 +3690,77 @@ mod tests {
             ],
             vec![Some(vardecl)],
             vec![None, Some(scope1), Some(scope2), Some(scope3), Some(scope4)],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test27() {
+        let tokens =
+            lexer(b"const x: i32 = 5; attempt (x) { value(s) => {}, null => {}, _ => {}}").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let scope1 = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 46),
+        });
+        let scope2 = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 58),
+        });
+        let scope3 = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 67),
+        });
+        let vardecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Const {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 10),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 16),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![
+                vardecl,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Attempt {
+                            value: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Variable(0),
+                                pos: CodePlace::new(1, 28),
+                            }),
+                            attempts: vec![
+                                (HirAttemptType::ValueMatch(Some("s")), scope1),
+                                (HirAttemptType::NullMatch, scope2),
+                                (HirAttemptType::AnyMatch, scope3),
+                            ],
+                        },
+                        pos: CodePlace::new(1, 19),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
+            vec![Some(vardecl)],
+            vec![None, Some(scope1), Some(scope2), Some(scope3)],
         );
         let hir = asttohir(
             &hirarena,
