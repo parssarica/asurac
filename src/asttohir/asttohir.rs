@@ -1078,6 +1078,19 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             )?),
             pos: *pos,
         }),
+        Node::Expr(Expr::Panic { expr, pos }) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Panic(lowertohir(
+                arena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                level,
+            )?),
+            pos: *pos,
+        }),
         Node::Expr(Expr::Match {
             value,
             matches,
@@ -4059,6 +4072,39 @@ mod tests {
                     expr: HirExpr::Return(&*hirarena.alloc(HirNode::Expr {
                         expr: HirExpr::Number(10),
                         pos: CodePlace::new(1, 8),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1),
+            })],
+            Vec::new(),
+            vec![None],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test33() {
+        let tokens = lexer(b"panic 10;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Panic(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(10),
+                        pos: CodePlace::new(1, 7),
                     })),
                     pos: CodePlace::new(1, 1),
                 })),
