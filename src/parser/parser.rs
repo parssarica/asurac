@@ -269,6 +269,7 @@ pub enum Expr<'a, 'src> {
     },
     Continue(CodePlace),
     Break(CodePlace),
+    Null(CodePlace),
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -2742,10 +2743,11 @@ fn parse_expr<'a, 'src>(
             expr: *x,
             pos: tokens[0].place,
         }))),
-        TokenType::Ident(x) => Some(arena.alloc(Node::Expr(Expr::Ident {
+        TokenType::Ident(x) if *x != "null" => Some(arena.alloc(Node::Expr(Expr::Ident {
             expr: x,
             pos: tokens[0].place,
         }))),
+        TokenType::Ident(_) => Some(arena.alloc(Node::Expr(Expr::Null(tokens[0].place)))),
         TokenType::StrLiteral(x) => Some(arena.alloc(Node::Expr(Expr::StrLiteral {
             expr: x.clone(),
             pos: tokens[0].place,
@@ -6734,6 +6736,20 @@ mod tests {
                     ]
                 ),
             ],
+        );
+    }
+
+    #[test]
+    fn parse_null_test() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"null").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.unwrap().0,
+            arena.alloc(Node::Expr(Expr::Null(CodePlace::new(1, 1))))
         );
     }
 }

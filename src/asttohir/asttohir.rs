@@ -1122,6 +1122,10 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             expr: HirExpr::Break,
             pos: *pos,
         }),
+        Node::Expr(Expr::Null(pos)) => arena.alloc(HirNode::Expr {
+            expr: HirExpr::Null,
+            pos: *pos,
+        }),
         Node::Stmt(Stmt::ExprStmt { stmt, pos }) => arena.alloc(HirNode::Stmt {
             stmt: HirStmt::ExprStmt(lowertohir(
                 arena,
@@ -3893,6 +3897,36 @@ mod tests {
                 }),
             ],
             vec![Some(vardecl)],
+            vec![None],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test29() {
+        let tokens = lexer(b"null;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Null,
+                    pos: CodePlace::new(1, 1),
+                })),
+                pos: CodePlace::new(1, 1),
+            })],
+            Vec::new(),
             vec![None],
         );
         let hir = asttohir(
