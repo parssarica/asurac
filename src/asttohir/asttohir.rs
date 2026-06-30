@@ -2187,10 +2187,13 @@ mod tests {
             &arena,
             &Type::Generic {
                 genericname: "vec",
-                generictype: vec![Box::new(Type::Normal {
-                    name: "i32",
-                    pos: CodePlace::new(1, 5),
-                })],
+                generictype: vec![
+                    Box::new(Type::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 5),
+                    }),
+                    Box::new(Type::Unit(CodePlace::new(1, 5))),
+                ],
                 pos: CodePlace::new(1, 1),
             },
             &mut Vec::new(),
@@ -2205,11 +2208,60 @@ mod tests {
             lowered.unwrap(),
             HirType::Generic {
                 genericname: "vec",
-                generictype: vec![Box::new(HirType::Normal {
-                    name: "i32",
-                    pos: CodePlace::new(1, 5)
-                })],
+                generictype: vec![
+                    Box::new(HirType::Normal {
+                        name: "i32",
+                        pos: CodePlace::new(1, 5)
+                    }),
+                    Box::new(HirType::Unit(CodePlace::new(1, 5))),
+                ],
                 pos: CodePlace::new(1, 1)
+            }
+        );
+    }
+
+    #[test]
+    fn type_lowering_test3() {
+        let arena = Arena::new();
+        let lowered = lower_type(
+            &arena,
+            &Type::Optional {
+                ty: Box::new(Type::Module {
+                    modtype: Box::new(Type::Slice {
+                        slicetype: Box::new(Type::Normal {
+                            name: "utils",
+                            pos: CodePlace::new(1, 1),
+                        }),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    modfield: "Point",
+                    pos: CodePlace::new(1, 1),
+                }),
+                pos: CodePlace::new(1, 1),
+            },
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            None,
+            0,
+        );
+        assert_eq!(
+            lowered.unwrap(),
+            HirType::Optional {
+                ty: Box::new(HirType::Module {
+                    modtype: Box::new(HirType::Slice {
+                        slicetype: Box::new(HirType::Normal {
+                            name: "utils",
+                            pos: CodePlace::new(1, 1),
+                        }),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    modfield: "Point",
+                    pos: CodePlace::new(1, 1),
+                }),
+                pos: CodePlace::new(1, 1),
             }
         );
     }
@@ -4156,22 +4208,54 @@ mod tests {
 
     #[test]
     fn ast_to_hir_lowering_test30() {
-        let tokens = lexer(b"yield 10;").unwrap();
+        let tokens = lexer(b"yield 10; free 10; return 10; panic 10;").unwrap();
         let arena = Arena::new();
         let asts = parse(&arena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
         let hirarena = Arena::new();
         let correcthir = (
-            vec![&*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                    expr: HirExpr::Yield(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Number(10),
-                        pos: CodePlace::new(1, 7),
+            vec![
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Yield(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(10),
+                            pos: CodePlace::new(1, 7),
+                        })),
+                        pos: CodePlace::new(1, 1),
                     })),
                     pos: CodePlace::new(1, 1),
-                })),
-                pos: CodePlace::new(1, 1),
-            })],
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Free(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(10),
+                            pos: CodePlace::new(1, 16),
+                        })),
+                        pos: CodePlace::new(1, 11),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Return(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(10),
+                            pos: CodePlace::new(1, 27),
+                        })),
+                        pos: CodePlace::new(1, 20),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Panic(&*hirarena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(10),
+                            pos: CodePlace::new(1, 37),
+                        })),
+                        pos: CodePlace::new(1, 31),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
             Vec::new(),
             vec![None],
         );
@@ -4189,105 +4273,6 @@ mod tests {
 
     #[test]
     fn ast_to_hir_lowering_test31() {
-        let tokens = lexer(b"free 10;").unwrap();
-        let arena = Arena::new();
-        let asts = parse(&arena, &tokens).unwrap();
-        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
-        let hirarena = Arena::new();
-        let correcthir = (
-            vec![&*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                    expr: HirExpr::Free(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Number(10),
-                        pos: CodePlace::new(1, 6),
-                    })),
-                    pos: CodePlace::new(1, 1),
-                })),
-                pos: CodePlace::new(1, 1),
-            })],
-            Vec::new(),
-            vec![None],
-        );
-        let hir = asttohir(
-            &hirarena,
-            &asts,
-            &mut symtable,
-            &mut definitions,
-            &mut scopetable,
-        )
-        .unwrap();
-
-        assert_eq!(hir, correcthir);
-    }
-
-    #[test]
-    fn ast_to_hir_lowering_test32() {
-        let tokens = lexer(b"return 10;").unwrap();
-        let arena = Arena::new();
-        let asts = parse(&arena, &tokens).unwrap();
-        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
-        let hirarena = Arena::new();
-        let correcthir = (
-            vec![&*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                    expr: HirExpr::Return(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Number(10),
-                        pos: CodePlace::new(1, 8),
-                    })),
-                    pos: CodePlace::new(1, 1),
-                })),
-                pos: CodePlace::new(1, 1),
-            })],
-            Vec::new(),
-            vec![None],
-        );
-        let hir = asttohir(
-            &hirarena,
-            &asts,
-            &mut symtable,
-            &mut definitions,
-            &mut scopetable,
-        )
-        .unwrap();
-
-        assert_eq!(hir, correcthir);
-    }
-
-    #[test]
-    fn ast_to_hir_lowering_test33() {
-        let tokens = lexer(b"panic 10;").unwrap();
-        let arena = Arena::new();
-        let asts = parse(&arena, &tokens).unwrap();
-        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
-        let hirarena = Arena::new();
-        let correcthir = (
-            vec![&*hirarena.alloc(HirNode::Stmt {
-                stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                    expr: HirExpr::Panic(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Number(10),
-                        pos: CodePlace::new(1, 7),
-                    })),
-                    pos: CodePlace::new(1, 1),
-                })),
-                pos: CodePlace::new(1, 1),
-            })],
-            Vec::new(),
-            vec![None],
-        );
-        let hir = asttohir(
-            &hirarena,
-            &asts,
-            &mut symtable,
-            &mut definitions,
-            &mut scopetable,
-        )
-        .unwrap();
-
-        assert_eq!(hir, correcthir);
-    }
-
-    #[test]
-    fn ast_to_hir_lowering_test34() {
         let tokens = lexer(b"mut x: i32 = 0; for(;; x += 1;) {if (true) {continue;}}").unwrap();
         let arena = Arena::new();
         let asts = parse(&arena, &tokens).unwrap();
@@ -4434,6 +4419,64 @@ mod tests {
             &mut symtable,
             &mut definitions,
             &mut scopes,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test32() {
+        let tokens = lexer(b"const x: i32 = 5; attempt (x) { fail(s) => {} }").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let scope1 = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Block(Vec::new()),
+            pos: CodePlace::new(1, 45),
+        });
+        let vardecl = &*hirarena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Const {
+                name: "x",
+                vartype: HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 10),
+                },
+                value: Some(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Number(5),
+                    pos: CodePlace::new(1, 16),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let correcthir = (
+            vec![
+                vardecl,
+                &*hirarena.alloc(HirNode::Stmt {
+                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Attempt {
+                            value: &*hirarena.alloc(HirNode::Expr {
+                                expr: HirExpr::Variable(0),
+                                pos: CodePlace::new(1, 28),
+                            }),
+                            attempts: vec![(HirAttemptType::FailMatch(Some("s")), scope1)],
+                        },
+                        pos: CodePlace::new(1, 19),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
+            vec![Some(vardecl)],
+            vec![None, Some(scope1)],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
         )
         .unwrap();
 
