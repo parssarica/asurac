@@ -377,10 +377,7 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
                 &b'"'
             }) != b'"'
             {
-                strchar = file[i].try_into().unwrap_or_else(|_| {
-                    errors.push((LexerError::NonUTF8Character, place));
-                    '\x00'
-                });
+                strchar = file[i] as char;
                 if strchar == '\\' {
                     let s = match strbuf {
                         Some(_) => strbuf.as_mut().unwrap(),
@@ -400,10 +397,9 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
                     let ch = parse_special_char(&file[i..]);
                     i += ch.1;
 
-                    if ch.0.is_err() {
-                        errors.push((ch.0.unwrap_err(), place));
-                    } else {
-                        s.push(ch.0.unwrap());
+                    match ch.0 {
+                        Err(e) => errors.push((e, place)),
+                        Ok(t) => s.push(t),
                     }
                 } else {
                     match strbuf {
@@ -463,6 +459,7 @@ pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError
                     let ch = parse_char_literal(&file[i + 1..]);
                     i += ch.1 + 1;
                     if ch.0.is_err() {
+                        i += 1;
                         errors.push((ch.0.unwrap_err(), place));
                     } else {
                         token = TokenType::CharLiteral(ch.0.unwrap());
@@ -990,5 +987,94 @@ mod tests {
         let tokens = lexer(txt);
 
         assert!(tokens.is_err(), "Lexer didn't fail.");
+    }
+
+    #[test]
+    fn lexer_test18() {
+        let txt = b"1.21 \"abc\" 'a' : _";
+        let tokens = lexer(txt).unwrap();
+
+        assert_eq!(
+            tokens,
+            vec![
+                Token {
+                    toktype: TokenType::FloatingPoint(1.21),
+                    place: CodePlace::new(1, 1),
+                },
+                Token {
+                    toktype: TokenType::StrLiteral(Cow::Borrowed(b"abc")),
+                    place: CodePlace::new(1, 6),
+                },
+                Token {
+                    toktype: TokenType::CharLiteral(b'a'),
+                    place: CodePlace::new(1, 12),
+                },
+                Token {
+                    toktype: TokenType::Colon,
+                    place: CodePlace::new(1, 16),
+                },
+                Token {
+                    toktype: TokenType::Underscore,
+                    place: CodePlace::new(1, 18),
+                },
+            ]
+        );
+        assert_eq!(tokens[0].get_str(), Cow::<str>::Owned("1.21".to_string()));
+        assert_eq!(tokens[1].get_str(), Cow::<str>::Owned("abc".to_string()));
+        assert_eq!(tokens[2].get_str(), Cow::<str>::Owned("97".to_string()));
+        assert_eq!(tokens[3].get_str(), Cow::<str>::Borrowed(":"));
+        assert_eq!(tokens[4].get_str(), Cow::<str>::Borrowed("_"));
+    }
+
+    #[test]
+    fn lexer_test19() {
+        let txt = b"1x1 '\\x' '\\xfff' '\\' 'a \"\xe7\"";
+        let tokens = lexer(txt);
+
+        assert_eq!(
+            tokens.unwrap_err(),
+            vec![
+                (LexerError::InvalidToken, CodePlace::new(1, 1)),
+                (LexerError::InvalidHexCode, CodePlace::new(1, 5)),
+                (LexerError::InvalidHexCode, CodePlace::new(1, 10)),
+                (LexerError::InvalidEscape, CodePlace::new(1, 18)),
+                (LexerError::UnclosedStringLiteral, CodePlace::new(1, 22)),
+            ]
+        );
+    }
+
+    #[test]
+    fn lexer_test20() {
+        let txt = b"\"A multi-
+                        line
+                        s
+                        t
+                        r
+                        i
+                        n
+                        g.\"";
+        let tokens = lexer(txt);
+
+        assert_eq!(
+            tokens.unwrap(),
+            vec![Token {
+                toktype: TokenType::StrLiteral(Cow::Borrowed(&txt[1..txt.len() - 1])),
+                place: CodePlace::new(1, 1),
+            },]
+        );
+    }
+
+    #[test]
+    fn lexer_test21() {
+        let txt = "\"アシュラへようこそ\"";
+        let tokens = lexer(txt.as_bytes());
+
+        assert_eq!(
+            tokens.unwrap(),
+            vec![Token {
+                toktype: TokenType::StrLiteral(Cow::Borrowed((&txt[1..txt.len() - 1]).as_bytes())),
+                place: CodePlace::new(1, 1),
+            },]
+        );
     }
 }
