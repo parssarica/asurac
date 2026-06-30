@@ -1933,6 +1933,20 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             },
             pos: *pos,
         }),
+        Node::Stmt(Stmt::Defer { stmt, pos }) => arena.alloc(HirNode::Stmt {
+            stmt: HirStmt::Defer(lowertohir(
+                arena,
+                stmt,
+                symtable,
+                definitions,
+                scopes,
+                hirdefinitions,
+                hirscopes,
+                lowercontinueto,
+                level,
+            )?),
+            pos: *pos,
+        }),
         Node::Stmt(Stmt::Enum {
             enumname,
             enumtype,
@@ -2081,7 +2095,6 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
             },
             pos: *pos,
         }),
-        _ => todo!(),
     };
 
     i = 0;
@@ -4470,6 +4483,39 @@ mod tests {
             ],
             vec![Some(vardecl)],
             vec![None, Some(scope1)],
+        );
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+
+        assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test33() {
+        let tokens = lexer(b"defer panic 10;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcthir = (
+            vec![&*hirarena.alloc(HirNode::Stmt {
+                stmt: HirStmt::Defer(&*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Panic(&*hirarena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(10),
+                        pos: CodePlace::new(1, 13),
+                    })),
+                    pos: CodePlace::new(1, 7),
+                })),
+                pos: CodePlace::new(1, 1),
+            })],
+            Vec::new(),
+            vec![None],
         );
         let hir = asttohir(
             &hirarena,
