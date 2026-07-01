@@ -240,17 +240,23 @@ fn lowermatch<'ast, 'hir, 'src, 'sym, 'symhir>(
     let mut errs: Vec<(AstToHirLoweringError<'src>, CodePlace)> = Vec::new();
     let lowered = match matches {
         MatchType::SingleMatch { matched, pos } => HirMatchType::SingleMatch {
-            matched: lowertohir(
-                arena,
-                matched,
-                symtable,
-                definitions,
-                scopes,
-                hirdefinitions,
-                hirscopes,
-                lowercontinueto,
-                level,
-            )?,
+            matched: {
+                let lowered = lowertohir(
+                    arena,
+                    matched,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    lowercontinueto,
+                    level,
+                );
+                if let Err(e) = lowered {
+                    return Err(e);
+                }
+                lowered.unwrap()
+            },
             pos: *pos,
         },
         MatchType::MultipleMatch { matched, pos } => HirMatchType::MultipleMatch {
@@ -288,7 +294,7 @@ fn lowermatch<'ast, 'hir, 'src, 'sym, 'symhir>(
         } => HirMatchType::RangeMatch {
             begin: {
                 match begin {
-                    Some(b) => Some(lowertohir(
+                    Some(b) => lowertohir(
                         arena,
                         b,
                         symtable,
@@ -298,13 +304,16 @@ fn lowermatch<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?),
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .ok(),
+
                     None => None,
                 }
             },
             end: {
                 match end {
-                    Some(e) => Some(lowertohir(
+                    Some(e) => lowertohir(
                         arena,
                         e,
                         symtable,
@@ -314,7 +323,9 @@ fn lowermatch<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?),
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .ok(),
                     None => None,
                 }
             },
@@ -412,7 +423,7 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
         Type::Array { size, arrtype, pos } => HirType::Array {
             size: {
                 if let Some(s) = size {
-                    Some(lowertohir(
+                    let lowered = lowertohir(
                         arena,
                         s,
                         symtable,
@@ -422,7 +433,14 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?)
+                    );
+                    match lowered {
+                        Ok(l) => Some(l),
+                        Err(e) => {
+                            errs.extend(e);
+                            None
+                        }
+                    }
                 } else {
                     None
                 }
@@ -449,31 +467,45 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             pos: *pos,
         },
         Type::Slice { slicetype, pos } => HirType::Slice {
-            slicetype: Box::new(lower_type(
-                arena,
-                slicetype,
-                symtable,
-                definitions,
-                scopes,
-                hirdefinitions,
-                hirscopes,
-                lowercontinueto,
-                level,
-            )?),
+            slicetype: Box::new(
+                lower_type(
+                    arena,
+                    slicetype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    lowercontinueto,
+                    level,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| HirType::Normal {
+                    name: "",
+                    pos: *pos,
+                }),
+            ),
             pos: *pos,
         },
         Type::Pointer { ty: pointedty, pos } => HirType::Pointer {
-            ty: Box::new(lower_type(
-                arena,
-                pointedty,
-                symtable,
-                definitions,
-                scopes,
-                hirdefinitions,
-                hirscopes,
-                lowercontinueto,
-                level,
-            )?),
+            ty: Box::new(
+                lower_type(
+                    arena,
+                    pointedty,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    lowercontinueto,
+                    level,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| HirType::Normal {
+                    name: "",
+                    pos: *pos,
+                }),
+            ),
             pos: *pos,
         },
         Type::Module {
@@ -481,17 +513,24 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             modfield,
             pos,
         } => HirType::Module {
-            modtype: Box::new(lower_type(
-                arena,
-                modtype,
-                symtable,
-                definitions,
-                scopes,
-                hirdefinitions,
-                hirscopes,
-                lowercontinueto,
-                level,
-            )?),
+            modtype: Box::new(
+                lower_type(
+                    arena,
+                    modtype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    lowercontinueto,
+                    level,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| HirType::Normal {
+                    name: "",
+                    pos: *pos,
+                }),
+            ),
             modfield: modfield,
             pos: *pos,
         },
@@ -499,17 +538,24 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             ty: optionalty,
             pos,
         } => HirType::Optional {
-            ty: Box::new(lower_type(
-                arena,
-                optionalty,
-                symtable,
-                definitions,
-                scopes,
-                hirdefinitions,
-                hirscopes,
-                lowercontinueto,
-                level,
-            )?),
+            ty: Box::new(
+                lower_type(
+                    arena,
+                    optionalty,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    lowercontinueto,
+                    level,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| HirType::Normal {
+                    name: "",
+                    pos: *pos,
+                }),
+            ),
             pos: *pos,
         },
         Type::Unit(pos) => HirType::Unit(*pos),
@@ -641,7 +687,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?,
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .unwrap_or_else(|_| {
+                        arena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(0),
+                            pos: *pos,
+                        })
+                    }),
                     rhs: lowertohir(
                         arena,
                         right,
@@ -652,11 +705,23 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?,
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .unwrap_or_else(|_| {
+                        arena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(0),
+                            pos: *pos,
+                        })
+                    }),
                 },
                 pos: *pos,
             }),
-            _ if op.as_ref().ends_with("=") && op != "<=" && op != ">=" && op != "==" => {
+            _ if op.as_ref().ends_with("=")
+                && op != "<="
+                && op != ">="
+                && op != "=="
+                && op != "!=" =>
+            {
                 let lhs = lowertohir(
                     arena,
                     left,
@@ -667,7 +732,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?;
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                });
                 arena.alloc(HirNode::Expr {
                     expr: HirExpr::Assign {
                         lhs: lhs,
@@ -685,7 +757,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                     hirscopes,
                                     lowercontinueto,
                                     level,
-                                )?,
+                                )
+                                .inspect_err(|e| errs.extend(e))
+                                .unwrap_or_else(|_| {
+                                    arena.alloc(HirNode::Expr {
+                                        expr: HirExpr::Number(0),
+                                        pos: *pos,
+                                    })
+                                }),
                             },
                             pos: *pos,
                         }),
@@ -706,7 +785,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?,
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .unwrap_or_else(|_| {
+                        arena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(0),
+                            pos: *pos,
+                        })
+                    }),
                     right: lowertohir(
                         arena,
                         right,
@@ -717,7 +803,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?,
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .unwrap_or_else(|_| {
+                        arena.alloc(HirNode::Expr {
+                            expr: HirExpr::Number(0),
+                            pos: *pos,
+                        })
+                    }),
                 },
                 pos: *pos,
             }),
@@ -735,7 +828,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
             },
             pos: *pos,
         }),
@@ -756,7 +856,14 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 then: lowertohir(
                     arena,
                     then,
@@ -767,20 +874,36 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 elsebranch: {
                     match elsebranch {
-                        Some(b) => Some(lowertohir(
-                            arena,
-                            b,
-                            symtable,
-                            definitions,
-                            scopes,
-                            hirdefinitions,
-                            hirscopes,
-                            lowercontinueto,
-                            level,
-                        )?),
+                        Some(b) => Some(
+                            lowertohir(
+                                arena,
+                                b,
+                                symtable,
+                                definitions,
+                                scopes,
+                                hirdefinitions,
+                                hirscopes,
+                                lowercontinueto,
+                                level,
+                            )
+                            .inspect_err(|e| errs.extend(e))
+                            .unwrap_or_else(|_| {
+                                arena.alloc(HirNode::Expr {
+                                    expr: HirExpr::Number(0),
+                                    pos: *pos,
+                                })
+                            }),
+                        ),
                         None => None,
                     }
                 },
@@ -799,7 +922,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 args: {
                     let mut hirargs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
 
@@ -814,7 +943,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level,
-                        )?);
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
                     }
 
                     hirargs
@@ -836,7 +971,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?),
+                    ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                })),
                     Either::Right(n) => Either::Right(lowertohir(
                         arena,
                         n,
@@ -847,7 +988,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?),
+                    ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
                 },
             },
             pos: *pos,
@@ -908,7 +1055,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 field: field,
                 dereferencing: *dereferencing,
             },
@@ -925,7 +1078,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::IncrementPostfix { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -939,7 +1098,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::DecrementPrefix { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -953,7 +1118,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::DecrementPostfix { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -967,7 +1138,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Array { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -1009,7 +1186,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Dereference { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -1023,7 +1206,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Block { expr, pos }) => {
@@ -1040,7 +1229,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level + 1,
-                )?);
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
             }
 
             arena.alloc(HirNode::Expr {
@@ -1060,7 +1255,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 index: lowertohir(
                     arena,
                     index,
@@ -1071,7 +1272,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
             },
             pos: *pos,
         }),
@@ -1091,7 +1298,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 attempts: {
                     let mut hirattempts: Vec<(HirAttemptType<'src>, &'hir HirNode<'hir, 'src>)> =
                         Vec::new();
@@ -1108,7 +1321,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?,
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                         ));
                     }
 
@@ -1128,7 +1347,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Panic { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -1142,7 +1367,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Match {
@@ -1161,7 +1392,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 matches: {
                     let mut hirmatches: Vec<(HirMatchType<'hir, 'src>, &'hir HirNode<'hir, 'src>)> =
                         Vec::new();
@@ -1177,7 +1414,16 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?,
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirMatchType::SingleMatch {
+                        matched: arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    }),
+                        pos: *pos,
+                    }
+                }),
                             lowertohir(
                                 arena,
                                 matched.1,
@@ -1188,7 +1434,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?,
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                         ));
                     }
 
@@ -1208,7 +1460,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Yield { expr, pos }) => arena.alloc(HirNode::Expr {
@@ -1222,7 +1480,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Expr(Expr::Continue(pos)) if lowercontinueto.is_none() => {
@@ -1263,7 +1527,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Stmt(Stmt::Const {
@@ -1285,7 +1555,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                 value: {
                     if let Some(s) = value {
                         Some(lowertohir(
@@ -1298,7 +1574,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level,
-                        )?)
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }))
                     } else {
                         None
                     }
@@ -1326,7 +1608,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                 value: {
                     if let Some(s) = value {
                         Some(lowertohir(
@@ -1339,7 +1627,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level,
-                        )?)
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }))
                     } else {
                         None
                     }
@@ -1360,7 +1654,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 body: lowertohir(
                     arena,
                     body,
@@ -1371,7 +1671,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
             },
             pos: *pos,
         }),
@@ -1398,7 +1704,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?),
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
                             pos: *pos,
                         }));
                     }
@@ -1417,7 +1729,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                         hirscopes,
                                         lowercontinueto,
                                         level,
-                                    )?
+                                    ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })
                                 } else {
                                     arena.alloc(HirNode::Expr {
                                         expr: HirExpr::Boolean(true),
@@ -1442,7 +1760,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                         hirscopes,
                                         lowercontinueto,
                                         level + 1,
-                                    )?)
+                                    ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }))
                                 } else {
                                     None
                                 };
@@ -1491,7 +1815,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                                 pos: *pos,
                                             })),
                                             level,
-                                        )?,
+                                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                                     })
                                 }
 
@@ -1563,7 +1893,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         hirscopes,
                         lowercontinueto,
                         level,
-                    )?,
+                    ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                     value: None,
                     ispublic: false,
                 },
@@ -1611,7 +1947,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                                     hirscopes,
                                                     lowercontinueto,
                                                     level + 2,
-                                                )?,
+                                                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                                                 field: "next",
                                                 dereferencing: false,
                                             },
@@ -1637,7 +1979,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             newcontinue,
                             level + 1,
-                        )?);
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
                     }
                     stmts.push(arena.alloc(HirNode::Stmt {
                         stmt: HirStmt::ExprStmt(arena.alloc(HirNode::Expr {
@@ -1662,7 +2010,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                                             hirscopes,
                                                             lowercontinueto,
                                                             level + 2,
-                                                        )?,
+                                                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                                                         field: "next",
                                                         dereferencing: false,
                                                     },
@@ -1778,7 +2132,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?,
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                         ));
                     }
 
@@ -1796,7 +2156,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level,
-                        )?)
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }))
                     } else {
                         None
                     }
@@ -1811,7 +2177,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 ispublic: *ispublic,
                 generics: {
                     let mut hirgenerics: Vec<(&'src str, Vec<HirType<'hir, 'src>>)> = Vec::new();
@@ -1828,7 +2200,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?);
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }));
                         }
                         hirgenerics.push((generic.0, generictypes));
                     }
@@ -1864,7 +2242,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?,
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                             field.2,
                         ));
                     }
@@ -1884,7 +2268,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level + 1,
-                        )?);
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
                     }
 
                     hirmethods
@@ -1902,7 +2292,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level + 1,
-                        )?);
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
                     }
 
                     hiroverloads
@@ -1923,7 +2319,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirscopes,
                                 lowercontinueto,
                                 level,
-                            )?);
+                            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }));
                         }
                         hirgenerics.push((generic.0, generictypes));
                     }
@@ -1944,7 +2346,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                 hirscopes,
                 lowercontinueto,
                 level,
-            )?),
+            ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                })),
             pos: *pos,
         }),
         Node::Stmt(Stmt::Enum {
@@ -1968,7 +2376,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                 fields: {
                     let mut enumfields: Vec<(&'src str, Option<&'hir HirNode<'hir, 'src>>)> =
                         Vec::new();
@@ -1985,7 +2399,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                     hirscopes,
                                     lowercontinueto,
                                     level,
-                                )?)
+                                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }))
                             } else {
                                 None
                             }
@@ -2007,7 +2427,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level + 1,
-                        )?);
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
                     }
 
                     hirmethods
@@ -2025,7 +2451,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirscopes,
                             lowercontinueto,
                             level + 1,
-                        )?);
+                        ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }));
                     }
 
                     hiroverloads
@@ -2056,7 +2488,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                 othername: othername,
                 othertype: lower_type(
                     arena,
@@ -2068,7 +2506,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                 returntype: lower_type(
                     arena,
                     returntype,
@@ -2079,7 +2523,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }
+                }),
                 block: lowertohir(
                     arena,
                     block,
@@ -2090,7 +2540,13 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirscopes,
                     lowercontinueto,
                     level,
-                )?,
+                ).inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| {
+                    arena.alloc(HirNode::Expr {
+                        expr: HirExpr::Number(0),
+                        pos: *pos,
+                    })
+                }),
                 ispublic: *ispublic,
             },
             pos: *pos,
@@ -2141,9 +2597,10 @@ pub fn asttohir<'sym, 'ast, 'hir, 'src>(
     let mut hirs: Vec<&'hir HirNode<'hir, 'src>> = Vec::new();
     let mut hirdefinitions: Vec<Option<&'hir HirNode<'hir, 'src>>> = vec![None; definitions.len()];
     let mut hirscopes: Vec<Option<&'hir HirNode<'hir, 'src>>> = vec![None; scopes.len()];
+    let mut errs: Vec<(AstToHirLoweringError<'src>, CodePlace)> = Vec::new();
 
     for ast in asts {
-        hirs.push(lowertohir(
+        let loweredast = lowertohir(
             arena,
             ast,
             symtable,
@@ -2153,10 +2610,21 @@ pub fn asttohir<'sym, 'ast, 'hir, 'src>(
             &mut hirscopes,
             None,
             0,
-        )?);
+        );
+
+        if let Err(e) = loweredast {
+            errs.extend(e);
+            continue;
+        }
+
+        hirs.push(loweredast.unwrap());
     }
 
-    Ok((hirs, hirdefinitions, hirscopes))
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok((hirs, hirdefinitions, hirscopes))
+    }
 }
 
 #[cfg(test)]
@@ -4527,5 +4995,25 @@ mod tests {
         .unwrap();
 
         assert_eq!(hir, correcthir);
+    }
+
+    #[test]
+    fn ast_to_hir_lowering_test34() {
+        let tokens = lexer(b"x = 5;").unwrap();
+        let arena = Arena::new();
+        let asts = parse(&arena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let correcterr = vec![(AstToHirLoweringError::SymbolNotFound("x"), CodePlace::new(1, 1))];
+        let hir = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap_err();
+
+        assert_eq!(hir, correcterr);
     }
 }
