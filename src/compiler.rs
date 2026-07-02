@@ -1,7 +1,8 @@
-use crate::asttohir::asttohir::{asttohir, AstToHirLoweringError};
 use crate::lexer::lexer::{lexer, LexerError};
 use crate::parser::parser::{parse, ParserError};
-use crate::symtablegen::symtablegen::{gensymtable, SymbolTableError};
+use crate::semanticanalysis::asttohir::asttohir::{asttohir, AstToHirLoweringError};
+use crate::semanticanalysis::hirtothir::hirtothir::{hirtothir, HirToThirLoweringError};
+use crate::semanticanalysis::symtablegen::symtablegen::{gensymtable, SymbolTableError};
 use crate::CodePlace;
 use typed_arena::Arena;
 
@@ -37,7 +38,7 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
 
     let hirarena = Arena::new();
 
-    let _hir = match asttohir(
+    let hir = match asttohir(
         &hirarena,
         &asttrees,
         &mut symtable,
@@ -49,6 +50,24 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
             return Err(x
                 .into_iter()
                 .map(|e| CompileError::AstToHirLowering(e))
+                .collect());
+        }
+    };
+
+    let thirarena = Arena::new();
+
+    let _thir = match asttohir(
+        &thirarena,
+        &hir,
+        &mut symtable,
+        &mut definitions,
+        &mut scopes,
+    ) {
+        Ok(n) => n,
+        Err(x) => {
+            return Err(x
+                .into_iter()
+                .map(|e| CompileError::HirToThirLowering(e))
                 .collect());
         }
     };

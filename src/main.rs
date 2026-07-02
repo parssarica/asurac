@@ -66,18 +66,18 @@ fn main() {
                 }
             },
             asurac::compiler::CompileError::SymbolTable(e) => match e.0 {
-                asurac::symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {
+                asurac::semanticanalysis::symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {
                     println!("Function declaration found at line {}.", e.1.line)
                 }
-                asurac::symtablegen::symtablegen::SymbolTableError::StructDeclInScope => {
+                asurac::semanticanalysis::symtablegen::symtablegen::SymbolTableError::StructDeclInScope => {
                     println!("Struct declaration found at line {}.", e.1.line)
                 }
-                asurac::symtablegen::symtablegen::SymbolTableError::EnumDeclInScope => {
+                asurac::semanticanalysis::symtablegen::symtablegen::SymbolTableError::EnumDeclInScope => {
                     println!("Enum declaration found at line {}.", e.1.line)
                 }
             },
             asurac::compiler::CompileError::AstToHirLowering(e) => match e.0 {
-                asurac::asttohir::asttohir::AstToHirLoweringError::SymbolNotFound(s) => {
+                asurac::semanticanalysis::asttohir::asttohir::AstToHirLoweringError::SymbolNotFound(s) => {
                     println!(
                         "Undeclared symbol {}'s usage found at line {}.",
                         s, e.1.line

@@ -1,6 +1,6 @@
 use crate::common::Either;
 use crate::parser::parser::{AttemptType, Expr, MatchType, Node, Stmt, Type};
-use crate::symtablegen::symtablegen::{Scope, Symbol, SymbolKind};
+use crate::semanticanalysis::symtablegen::symtablegen::{Scope, Symbol, SymbolKind};
 use crate::CodePlace;
 use std::borrow::Cow;
 use typed_arena::Arena;
@@ -2632,7 +2632,7 @@ mod tests {
     use super::*;
     use crate::lexer::lexer::lexer;
     use crate::parser::parser::parse;
-    use crate::symtablegen::symtablegen::gensymtable;
+    use crate::semanticanalysis::symtablegen::symtablegen::gensymtable;
     use pretty_assertions::assert_eq;
 
     #[test]
