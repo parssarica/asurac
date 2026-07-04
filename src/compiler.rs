@@ -11,6 +11,7 @@ pub enum CompileError<'src> {
     Parser((ParserError, CodePlace)),
     SymbolTable((SymbolTableError, CodePlace)),
     AstToHirLowering((AstToHirLoweringError<'src>, CodePlace)),
+    HirToThirLowering((HirToThirLoweringError, CodePlace)),
 }
 
 pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
@@ -38,7 +39,7 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
 
     let hirarena = Arena::new();
 
-    let hir = match asttohir(
+    let (hir, hirdefinitions, hirscopes) = match asttohir(
         &hirarena,
         &asttrees,
         &mut symtable,
@@ -55,13 +56,15 @@ pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {
     };
 
     let thirarena = Arena::new();
+    let thirtypearena = Arena::new();
 
-    let _thir = match asttohir(
+    let _thir = match hirtothir(
         &thirarena,
+        &thirtypearena,
         &hir,
         &mut symtable,
-        &mut definitions,
-        &mut scopes,
+        &hirdefinitions,
+        &hirscopes,
     ) {
         Ok(n) => n,
         Err(x) => {

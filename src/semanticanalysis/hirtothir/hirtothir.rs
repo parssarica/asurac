@@ -1,12 +1,15 @@
+use crate::common::Either;
 use crate::semanticanalysis::asttohir::asttohir::{HirExpr, HirNode, HirStmt, HirType};
+use crate::semanticanalysis::symtablegen::symtablegen::Scope;
 use crate::CodePlace;
+use std::borrow::Cow;
 use typed_arena::Arena;
 
 #[derive(PartialEq, Debug, Clone)]
 pub enum ThirNode<'thir, 'src> {
     Expr {
         expr: ThirExpr<'thir, 'src>,
-        ty: ThirType<'thir, 'src>,
+        ty: &'thir ThirType<'thir, 'src>,
         pos: CodePlace,
     },
     Stmt {
@@ -20,13 +23,13 @@ pub enum ThirStmt<'thir, 'src> {
     ExprStmt(&'thir ThirNode<'thir, 'src>),
     Const {
         name: &'src str,
-        vartype: ThirType<'thir, 'src>,
+        vartype: &'thir ThirType<'thir, 'src>,
         value: Option<&'thir ThirNode<'thir, 'src>>,
         ispublic: bool,
     },
     Mut {
         name: &'src str,
-        vartype: ThirType<'thir, 'src>,
+        vartype: &'thir ThirType<'thir, 'src>,
         value: Option<&'thir ThirNode<'thir, 'src>>,
         ispublic: bool,
     },
@@ -36,24 +39,24 @@ pub enum ThirStmt<'thir, 'src> {
     },
     FunctionDefinition {
         name: &'src str,
-        arguments: Vec<(&'src str, ThirType<'thir, 'src>)>,
-        returntype: Option<ThirType<'thir, 'src>>,
+        arguments: Vec<(&'src str, &'thir ThirType<'thir, 'src>)>,
+        returntype: Option<&'thir ThirType<'thir, 'src>>,
         body: &'thir ThirNode<'thir, 'src>,
         ispublic: bool,
-        generics: Vec<(&'src str, Vec<ThirType<'thir, 'src>>)>,
+        generics: Vec<(&'src str, Vec<&'thir ThirType<'thir, 'src>>)>,
     },
     Struct {
         name: &'src str,
-        fields: Vec<(&'src str, ThirType<'thir, 'src>, bool)>,
+        fields: Vec<(&'src str, &'thir ThirType<'thir, 'src>, bool)>,
         methods: Vec<&'thir ThirNode<'thir, 'src>>,
         overloads: Vec<&'thir ThirNode<'thir, 'src>>,
         ispublic: bool,
-        generics: Vec<(&'src str, Vec<ThirType<'thir, 'src>>)>,
+        generics: Vec<(&'src str, Vec<&'thir ThirType<'thir, 'src>>)>,
     },
     Defer(&'thir ThirNode<'thir, 'src>),
     Enum {
         enumname: &'src str,
-        enumtype: ThirType<'thir, 'src>,
+        enumtype: &'thir ThirType<'thir, 'src>,
         fields: Vec<(&'src str, Option<&'thir ThirNode<'thir, 'src>>)>,
         methods: Vec<&'thir ThirNode<'thir, 'src>>,
         overloads: Vec<&'thir ThirNode<'thir, 'src>>,
@@ -61,10 +64,10 @@ pub enum ThirStmt<'thir, 'src> {
     },
     Overload {
         op: &'src str,
-        selfarg: ThirType<'thir, 'src>,
+        selfarg: &'thir ThirType<'thir, 'src>,
         othername: &'src str,
-        othertype: ThirType<'thir, 'src>,
-        returntype: ThirType<'thir, 'src>,
+        othertype: &'thir ThirType<'thir, 'src>,
+        returntype: &'thir ThirType<'thir, 'src>,
         block: &'thir ThirNode<'thir, 'src>,
         ispublic: bool,
     },
@@ -78,173 +81,408 @@ pub enum ThirExpr<'thir, 'src> {
     Boolean(bool),
     CharLiteral(u8),
     Variable(usize),
-    Tuple(Vec<&'thir THirNode<'thir, 'src>>),
+    Tuple(Vec<&'thir ThirNode<'thir, 'src>>),
     Assign {
-        lhs: &'thir THirNode<'thir, 'src>,
-        rhs: &'thir THirNode<'thir, 'src>,
+        lhs: &'thir ThirNode<'thir, 'src>,
+        rhs: &'thir ThirNode<'thir, 'src>,
     },
     Binary {
         op: String,
-        left: &'thir THirNode<'thir, 'src>,
-        right: &'thir THirNode<'thir, 'src>,
+        left: &'thir ThirNode<'thir, 'src>,
+        right: &'thir ThirNode<'thir, 'src>,
     },
     Unary {
         op: String,
-        expr: &'thir THirNode<'thir, 'src>,
+        expr: &'thir ThirNode<'thir, 'src>,
     },
     If {
-        condition: &'thir THirNode<'thir, 'src>,
-        then: &'thir THirNode<'thir, 'src>,
-        elsebranch: Option<&'thir THirNode<'thir, 'src>>,
+        condition: &'thir ThirNode<'thir, 'src>,
+        then: &'thir ThirNode<'thir, 'src>,
+        elsebranch: Option<&'thir ThirNode<'thir, 'src>>,
     },
-    Block(Vec<&'thir THirNode<'thir, 'src>>),
+    Block(Vec<&'thir ThirNode<'thir, 'src>>),
     Call {
-        func: &'thir THirNode<'thir, 'src>,
-        args: Vec<&'thir THirNode<'thir, 'src>>,
+        func: &'thir ThirNode<'thir, 'src>,
+        args: Vec<&'thir ThirNode<'thir, 'src>>,
     },
     New {
         islocal: bool,
-        ty: Either<THirType<'thir, 'src>, &'thir THirNode<'thir, 'src>>,
+        ty: Either<&'thir ThirType<'thir, 'src>, &'thir ThirNode<'thir, 'src>>,
     },
     StructObj {
         structobj: usize,
-        fields: Vec<(&'src str, &'thir THirNode<'thir, 'src>)>,
+        fields: Vec<(&'src str, &'thir ThirNode<'thir, 'src>)>,
     },
     Member {
-        obj: &'thir THirNode<'thir, 'src>,
+        obj: &'thir ThirNode<'thir, 'src>,
         field: &'src str,
         dereferencing: bool,
     },
-    IncrementPrefix(&'thir THirNode<'thir, 'src>),
-    IncrementPostfix(&'thir THirNode<'thir, 'src>),
-    DecrementPrefix(&'thir THirNode<'thir, 'src>),
-    DecrementPostfix(&'thir THirNode<'thir, 'src>),
-    Array(Vec<&'thir THirNode<'thir, 'src>>),
-    Move(&'thir THirNode<'thir, 'src>),
+    IncrementPrefix(&'thir ThirNode<'thir, 'src>),
+    IncrementPostfix(&'thir ThirNode<'thir, 'src>),
+    DecrementPrefix(&'thir ThirNode<'thir, 'src>),
+    DecrementPostfix(&'thir ThirNode<'thir, 'src>),
+    Array(Vec<&'thir ThirNode<'thir, 'src>>),
+    Move(&'thir ThirNode<'thir, 'src>),
     Index {
-        obj: &'thir THirNode<'thir, 'src>,
-        index: &'thir THirNode<'thir, 'src>,
+        obj: &'thir ThirNode<'thir, 'src>,
+        index: &'thir ThirNode<'thir, 'src>,
     },
-    Dereference(&'thir THirNode<'thir, 'src>),
+    Dereference(&'thir ThirNode<'thir, 'src>),
     Attempt {
-        value: &'thir THirNode<'thir, 'src>,
-        attempts: Vec<(THirAttemptType<'src>, &'thir THirNode<'thir, 'src>)>,
+        value: &'thir ThirNode<'thir, 'src>,
+        attempts: Vec<(ThirAttemptType<'src>, &'thir ThirNode<'thir, 'src>)>,
     },
-    Return(&'thir THirNode<'thir, 'src>),
-    Panic(&'thir THirNode<'thir, 'src>),
+    Return(&'thir ThirNode<'thir, 'src>),
+    Panic(&'thir ThirNode<'thir, 'src>),
     Match {
-        value: &'thir THirNode<'thir, 'src>,
-        matches: Vec<(THirMatchType<'thir, 'src>, &'thir THirNode<'thir, 'src>)>,
+        value: &'thir ThirNode<'thir, 'src>,
+        matches: Vec<(ThirMatchType<'thir, 'src>, &'thir ThirNode<'thir, 'src>)>,
     },
-    Free(&'thir THirNode<'thir, 'src>),
-    Yield(&'thir THirNode<'thir, 'src>),
+    Free(&'thir ThirNode<'thir, 'src>),
+    Yield(&'thir ThirNode<'thir, 'src>),
     Continue,
     Break,
     Null,
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum ThirType<'thir, 'src> {
-    Normal {
-        name: &'src str,
-        pos: CodePlace,
-    },
-    Generic {
-        genericname: &'src str,
-        generictype: Vec<Box<ThirType<'thir, 'src>>>,
-        pos: CodePlace,
-    },
-    Tuple {
-        ty: Vec<Box<ThirType<'thir, 'src>>>,
-        pos: CodePlace,
-    },
-    Array {
-        size: Option<&'thir ThirNode<'thir, 'src>>,
-        arrtype: Box<ThirType<'thir, 'src>>,
-        pos: CodePlace,
-    },
-    Slice {
-        slicetype: Box<ThirType<'thir, 'src>>,
-        pos: CodePlace,
-    },
-    Pointer {
-        ty: Box<ThirType<'thir, 'src>>,
-        pos: CodePlace,
-    },
-    Module {
-        modtype: Box<ThirType<'thir, 'src>>,
-        modfield: &'src str,
-        pos: CodePlace,
-    },
-    Optional {
-        ty: Box<ThirType<'thir, 'src>>,
-        pos: CodePlace,
-    },
-    Unit(CodePlace),
+pub struct ThirType<'thir, 'src> {
+    tytype: ThirTypeKind<'thir, 'src>,
+    pos: CodePlace,
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum HirToThirLoweringError {}
+pub enum ThirTypeKind<'thir, 'src> {
+    Normal(&'src str),
+    Generic {
+        genericname: &'src str,
+        generictype: Vec<&'thir ThirType<'thir, 'src>>,
+    },
+    Tuple(Vec<&'thir ThirType<'thir, 'src>>),
+    Array {
+        size: Option<&'thir ThirNode<'thir, 'src>>,
+        arrtype: &'thir ThirType<'thir, 'src>,
+    },
+    Slice(&'thir ThirType<'thir, 'src>),
+    Pointer(&'thir ThirType<'thir, 'src>),
+    Module {
+        modtype: &'thir ThirType<'thir, 'src>,
+        modfield: &'src str,
+    },
+    Optional(&'thir ThirType<'thir, 'src>),
+    Unit,
+}
+
+#[derive(PartialEq, Debug, Clone)]
+pub enum ThirMatchType<'hir, 'src> {
+    SingleMatch {
+        matched: &'hir ThirNode<'hir, 'src>,
+        pos: CodePlace,
+    },
+    MultipleMatch {
+        matched: Vec<ThirMatchType<'hir, 'src>>,
+        pos: CodePlace,
+    },
+    RangeMatch {
+        begin: Option<&'hir ThirNode<'hir, 'src>>,
+        end: Option<&'hir ThirNode<'hir, 'src>>,
+        inclusive: bool,
+        pos: CodePlace,
+    },
+    AnyMatch(CodePlace),
+}
+
+#[derive(PartialEq, Debug, Clone)]
+pub enum ThirAttemptType<'src> {
+    ValueMatch(Option<&'src str>),
+    FailMatch(Option<&'src str>),
+    NullMatch,
+    AnyMatch,
+}
+
+#[derive(PartialEq, Debug, Clone)]
+pub enum HirToThirLoweringError {
+    TypeMismatch { expected: String, found: String },
+}
+
+fn lowertype<'thir, 'hir, 'sym, 'symhir, 'src>(
+    arena: &'thir Arena<ThirNode<'thir, 'src>>,
+    tyarena: &'thir Arena<ThirType<'thir, 'src>>,
+    hirtype: &HirType<'hir, 'src>,
+    symtable: &'sym [Scope],
+    definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
+    scopes: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
+    thirdefinitions: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    thirscopes: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+) -> Result<&'thir ThirType<'thir, 'src>, Vec<(HirToThirLoweringError, CodePlace)>> {
+    Ok(tyarena.alloc(match hirtype {
+        HirType::Normal { name, pos } => ThirType {
+            tytype: ThirTypeKind::Normal(name),
+            pos: *pos,
+        },
+        HirType::Generic {
+            genericname,
+            generictype,
+            pos,
+        } => ThirType {
+            tytype: ThirTypeKind::Generic {
+                genericname: genericname,
+                generictype: {
+                    let mut generictypes: Vec<&'thir ThirType<'thir, 'src>> = Vec::new();
+                    for ty in generictype {
+                        generictypes.push(lowertype(
+                            arena,
+                            tyarena,
+                            &ty,
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                        )?);
+                    }
+                    generictypes
+                },
+            },
+            pos: *pos,
+        },
+        HirType::Tuple { ty, pos } => ThirType {
+            tytype: ThirTypeKind::Tuple({
+                let mut items: Vec<&'thir ThirType<'thir, 'src>> = Vec::new();
+                for item in ty {
+                    items.push(lowertype(
+                        arena,
+                        tyarena,
+                        &item,
+                        symtable,
+                        definitions,
+                        scopes,
+                        thirdefinitions,
+                        thirscopes,
+                    )?);
+                }
+
+                items
+            }),
+            pos: *pos,
+        },
+        HirType::Array { size, arrtype, pos } => ThirType {
+            tytype: ThirTypeKind::Array {
+                size: match size {
+                    Some(s) => Some(lowerexpr(
+                        arena,
+                        tyarena,
+                        s,
+                        symtable,
+                        definitions,
+                        scopes,
+                        thirdefinitions,
+                        thirscopes,
+                        None,
+                    )?),
+                    None => None,
+                },
+                arrtype: lowertype(
+                    arena,
+                    tyarena,
+                    &arrtype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?,
+            },
+            pos: *pos,
+        },
+        HirType::Slice { slicetype, pos } => ThirType {
+            tytype: ThirTypeKind::Slice(lowertype(
+                arena,
+                tyarena,
+                &slicetype,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?),
+            pos: *pos,
+        },
+        HirType::Pointer { ty, pos } => ThirType {
+            tytype: ThirTypeKind::Pointer(lowertype(
+                arena,
+                tyarena,
+                &ty,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?),
+            pos: *pos,
+        },
+        HirType::Module {
+            modtype,
+            modfield,
+            pos,
+        } => ThirType {
+            tytype: ThirTypeKind::Module {
+                modtype: lowertype(
+                    arena,
+                    tyarena,
+                    &modtype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?,
+                modfield: modfield,
+            },
+            pos: *pos,
+        },
+        HirType::Optional { ty, pos } => ThirType {
+            tytype: ThirTypeKind::Optional(lowertype(
+                arena,
+                tyarena,
+                &ty,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?),
+            pos: *pos,
+        },
+        HirType::Unit(pos) => ThirType {
+            tytype: ThirTypeKind::Unit,
+            pos: *pos,
+        },
+    }))
+}
 
 fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
-    arena: &Arena<ThirNode<'thir, 'src>>,
+    arena: &'thir Arena<ThirNode<'thir, 'src>>,
+    tyarena: &'thir Arena<ThirType<'thir, 'src>>,
     hir: &'hir HirNode<'hir, 'src>,
     symtable: &'sym [Scope],
     definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
     scopes: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
-    thirdefinitions: &mut Option<&'thir ThirNode<'thir, 'src>>,
-    thirscopes: &mut Option<&'thir ThirNode<'thir, 'src>>,
-    expectedtype: Option<ThirType<'thir, 'src>>,
+    thirdefinitions: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    thirscopes: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    expectedtype: Option<&'thir ThirType<'thir, 'src>>,
 ) -> Result<&'thir ThirNode<'thir, 'src>, Vec<(HirToThirLoweringError, CodePlace)>> {
+    let (hirexpr, pos) = match hir {
+        HirNode::Expr { expr, pos } => (expr, pos),
+        _ => unreachable!(),
+    };
+
+    let (loweredexpr, ty) = match hirexpr {
+        HirExpr::Number(n) => {
+            let ty = match expectedtype {
+                Some(n) => match n.tytype {
+                    ThirTypeKind::Normal(name) if name == "i32" => n,
+                    _ => {
+                        return Err(vec![(
+                            HirToThirLoweringError::TypeMismatch {
+                                expected: format!(
+                                    "{:?}",
+                                    ThirType {
+                                        tytype: ThirTypeKind::Normal("i32"),
+                                        pos: *pos,
+                                    }
+                                ),
+                                found: format!("{:?}", n),
+                            },
+                            *pos,
+                        )])
+                    }
+                },
+                None => tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("i32"),
+                    pos: *pos,
+                }),
+            };
+
+            (ThirExpr::Number(*n), ty)
+        }
+        _ => todo!(),
+    };
+
+    Ok(arena.alloc(ThirNode::Expr {
+        expr: loweredexpr,
+        ty: ty,
+        pos: *pos,
+    }))
 }
 
 fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
-    arena: &Arena<ThirNode<'thir, 'src>>,
+    arena: &'thir Arena<ThirNode<'thir, 'src>>,
+    tyarena: &'thir Arena<ThirType<'thir, 'src>>,
     hir: &'hir HirNode<'hir, 'src>,
     symtable: &'sym [Scope],
     definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
     scopes: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
-    thirdefinitions: &mut Option<&'thir ThirNode<'thir, 'src>>,
-    thirscopes: &mut Option<&'thir ThirNode<'thir, 'src>>,
+    thirdefinitions: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    thirscopes: &mut [Option<&'thir ThirNode<'thir, 'src>>],
 ) -> Result<&'thir ThirNode<'thir, 'src>, Vec<(HirToThirLoweringError, CodePlace)>> {
-}
-
-fn lowertothir<'thir, 'hir, 'sym, 'symhir, 'src>(
-    arena: &Arena<ThirNode<'thir, 'src>>,
-    hir: &'hir HirNode<'hir, 'src>,
-    symtable: &'sym [Scope],
-    definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
-    scopes: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
-    thirdefinitions: &mut Option<&'thir ThirNode<'thir, 'src>>,
-    thirscopes: &mut Option<&'thir ThirNode<'thir, 'src>>,
-) -> Result<&'thir ThirNode<'thir, 'src>, Vec<(HirToThirLoweringError, CodePlace)>> {
-    let lowered = match hir {
-        HirNode::Expr { .. } => lowerexpr(
-            arena,
-            hir,
-            symtable,
-            definitions,
-            scopes,
-            thirdefinitions,
-            thirscopes,
-            None,
-        )?,
-        HirNode::Stmt { .. } => lowerstmt(
-            arena,
-            hir,
-            symtable,
-            definitions,
-            scopes,
-            thirdefinitions,
-            thirscopes,
-        )?,
+    let (hirstmt, pos) = match hir {
+        HirNode::Stmt { stmt, pos } => (stmt, pos),
+        _ => unreachable!(),
     };
 
-    Ok(lowered)
+    let loweredstmt = match hirstmt {
+        HirStmt::Const {
+            name,
+            vartype,
+            value,
+            ispublic,
+        } => {
+            let ty = lowertype(
+                arena,
+                tyarena,
+                vartype,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?;
+            ThirStmt::Const {
+                name: name,
+                vartype: ty,
+                value: {
+                    match value {
+                        Some(s) => Some(lowerexpr(
+                            arena,
+                            tyarena,
+                            s,
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                            Some(&ty),
+                        )?),
+                        None => None,
+                    }
+                },
+                ispublic: *ispublic,
+            }
+        }
+        _ => todo!(),
+    };
+
+    Ok(arena.alloc(ThirNode::Stmt {
+        stmt: loweredstmt,
+        pos: *pos,
+    }))
 }
 
 pub fn hirtothir<'thir, 'hir, 'sym, 'symhir, 'src>(
-    arena: &Arena<ThirNode<'thir, 'src>>,
+    arena: &'thir Arena<ThirNode<'thir, 'src>>,
+    tyarena: &'thir Arena<ThirType<'thir, 'src>>,
     hirs: &[&'hir HirNode<'hir, 'src>],
     symtable: &'sym [Scope],
     definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
@@ -262,8 +500,9 @@ pub fn hirtothir<'thir, 'hir, 'sym, 'symhir, 'src>(
     let mut thirscopes: Vec<Option<&'thir ThirNode<'thir, 'src>>> = Vec::new();
 
     for hir in hirs {
-        thir.push(lowertothir(
+        thir.push(lowerstmt(
             arena,
+            tyarena,
             hir,
             symtable,
             definitions,
@@ -273,5 +512,68 @@ pub fn hirtothir<'thir, 'hir, 'sym, 'symhir, 'src>(
         )?);
     }
 
-    Ok(thir)
+    Ok((thir, thirdefinitions, thirscopes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lexer::lexer::lexer;
+    use crate::parser::parser::parse;
+    use crate::semanticanalysis::asttohir::asttohir::asttohir;
+    use crate::semanticanalysis::symtablegen::symtablegen::gensymtable;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn lower_to_thir_test1() {
+        let tokens = lexer(b"const x: i32 = 5;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let vartype = thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 10),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![&*thirarena.alloc(ThirNode::Stmt {
+                    stmt: ThirStmt::Const {
+                        name: "x",
+                        vartype: vartype,
+                        value: Some(thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Number(5),
+                            ty: vartype,
+                            pos: CodePlace::new(1, 16),
+                        })),
+                        ispublic: false,
+                    },
+                    pos: CodePlace::new(1, 1),
+                })],
+                Vec::new(),
+                Vec::new()
+            ),
+        );
+    }
 }

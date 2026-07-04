@@ -84,6 +84,11 @@ fn main() {
                     );
                 }
             },
+            asurac::compiler::CompileError::HirToThirLowering(e) => match &e.0 {
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::TypeMismatch { expected, found } => {
+                    println!("Type mismatch at line {}. Expected {}, found {}.", e.1.line, expected, found);
+                },
+            },
         });
         std::process::exit(1);
     }
