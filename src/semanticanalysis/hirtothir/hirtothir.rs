@@ -206,6 +206,36 @@ pub enum HirToThirLoweringError {
     TypeMismatch { expected: String, found: String },
 }
 
+fn lowersidetables<'thir, 'symhir, 'hir, 'src>(
+    loweredhir: &'hir HirNode<'hir, 'src>,
+    lowered: &'thir ThirNode<'thir, 'src>,
+    definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
+    scopes: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
+    thirdefinitions: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    thirscopes: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+) {
+    let mut i = 0;
+
+    for definition in definitions {
+        if let Some(def) = definition {
+            if std::ptr::eq(*def, loweredhir) && thirdefinitions[i].is_none() {
+                thirdefinitions[i] = Some(lowered);
+            }
+        }
+        i += 1;
+    }
+
+    i = 0;
+    for scope in scopes {
+        if let Some(hirscope) = scope {
+            if std::ptr::eq(*hirscope, loweredhir) && thirscopes[i].is_none() {
+                thirscopes[i] = Some(lowered);
+            }
+        }
+        i += 1;
+    }
+}
+
 fn lowertype<'thir, 'hir, 'sym, 'symhir, 'src>(
     arena: &'thir Arena<ThirNode<'thir, 'src>>,
     tyarena: &'thir Arena<ThirType<'thir, 'src>>,
@@ -409,12 +439,15 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
         }
         _ => todo!(),
     };
-
-    Ok(arena.alloc(ThirNode::Expr {
+    let thir = arena.alloc(ThirNode::Expr {
         expr: loweredexpr,
         ty: ty,
         pos: *pos,
-    }))
+    });
+
+    lowersidetables(hir, thir, definitions, scopes, thirdefinitions, thirscopes);
+
+    Ok(thir)
 }
 
 fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
@@ -473,11 +506,14 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
         }
         _ => todo!(),
     };
-
-    Ok(arena.alloc(ThirNode::Stmt {
+    let thir = arena.alloc(ThirNode::Stmt {
         stmt: loweredstmt,
         pos: *pos,
-    }))
+    });
+
+    lowersidetables(hir, thir, definitions, scopes, thirdefinitions, thirscopes);
+
+    Ok(thir)
 }
 
 pub fn hirtothir<'thir, 'hir, 'sym, 'symhir, 'src>(
@@ -496,8 +532,9 @@ pub fn hirtothir<'thir, 'hir, 'sym, 'symhir, 'src>(
     Vec<(HirToThirLoweringError, CodePlace)>,
 > {
     let mut thir: Vec<&'thir ThirNode<'thir, 'src>> = Vec::new();
-    let mut thirdefinitions: Vec<Option<&'thir ThirNode<'thir, 'src>>> = Vec::new();
-    let mut thirscopes: Vec<Option<&'thir ThirNode<'thir, 'src>>> = Vec::new();
+    let mut thirdefinitions: Vec<Option<&'thir ThirNode<'thir, 'src>>> =
+        vec![None; definitions.len()];
+    let mut thirscopes: Vec<Option<&'thir ThirNode<'thir, 'src>>> = vec![None; scopes.len()];
 
     for hir in hirs {
         thir.push(lowerstmt(
@@ -554,26 +591,20 @@ mod tests {
             tytype: ThirTypeKind::Normal("i32"),
             pos: CodePlace::new(1, 10),
         });
+        let vardecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "x",
+                vartype: vartype,
+                value: Some(thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Number(5),
+                    ty: vartype,
+                    pos: CodePlace::new(1, 16),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
 
-        assert_eq!(
-            thir,
-            (
-                vec![&*thirarena.alloc(ThirNode::Stmt {
-                    stmt: ThirStmt::Const {
-                        name: "x",
-                        vartype: vartype,
-                        value: Some(thirarena.alloc(ThirNode::Expr {
-                            expr: ThirExpr::Number(5),
-                            ty: vartype,
-                            pos: CodePlace::new(1, 16),
-                        })),
-                        ispublic: false,
-                    },
-                    pos: CodePlace::new(1, 1),
-                })],
-                Vec::new(),
-                Vec::new()
-            ),
-        );
+        assert_eq!(thir, (vec![vardecl], vec![Some(vardecl)], vec![None]),);
     }
 }
