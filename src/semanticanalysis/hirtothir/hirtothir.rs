@@ -148,8 +148,8 @@ pub enum ThirExpr<'thir, 'src> {
 
 #[derive(PartialEq, Debug, Clone)]
 pub struct ThirType<'thir, 'src> {
-    tytype: ThirTypeKind<'thir, 'src>,
-    pos: CodePlace,
+    pub tytype: ThirTypeKind<'thir, 'src>,
+    pub pos: CodePlace,
 }
 
 #[derive(PartialEq, Debug, Clone)]
@@ -411,24 +411,22 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
     let (loweredexpr, ty) = match hirexpr {
         HirExpr::Number(n) => {
             let ty = match expectedtype {
-                Some(n) => match n.tytype {
-                    ThirTypeKind::Normal(name) if name == "i32" => n,
-                    _ => {
-                        return Err(vec![(
-                            HirToThirLoweringError::TypeMismatch {
-                                expected: format!(
-                                    "{:?}",
-                                    ThirType {
-                                        tytype: ThirTypeKind::Normal("i32"),
-                                        pos: *pos,
-                                    }
-                                ),
-                                found: format!("{:?}", n),
-                            },
-                            *pos,
-                        )])
-                    }
-                },
+                Some(n) if n.is_number() => n,
+                Some(_) => {
+                    return Err(vec![(
+                        HirToThirLoweringError::TypeMismatch {
+                            expected: format!(
+                                "{:?}",
+                                ThirType {
+                                    tytype: ThirTypeKind::Normal("i32"),
+                                    pos: *pos,
+                                }
+                            ),
+                            found: format!("{:?}", n),
+                        },
+                        *pos,
+                    )])
+                }
                 None => tyarena.alloc(ThirType {
                     tytype: ThirTypeKind::Normal("i32"),
                     pos: *pos,

@@ -1,0 +1,42 @@
+fn main() -> i32 {
+    const STDOUT: i32 = 1;
+
+    // 1. Slicing a Fixed-Size Array
+    const static_arr: [5]i32 = [10, 20, 30, 40, 50];
+    
+    // Explicit sub-slice: grabs index 1 and 2 (elements 20, 30)
+    const array_slice: [:]i32 = static_arr[1..3];
+    printfln("Array slice length: %d", array_slice.len()); // built-in .len() works on slices
+
+    // 2. Slicing a Heap-Allocated Vector
+    mut dynamic_vec: vec<string> = new vec<string>;
+    defer free dynamic_vec;
+    
+    dynamic_vec.push("A");
+    dynamic_vec.push("B");
+    dynamic_vec.push("C");
+    dynamic_vec.push("D");
+
+    // Omitted start range: grabs everything from index 0 up to index 3 ("A", "B", "C")
+    const vec_slice: [:]string = dynamic_vec[..3];
+
+    // 3. Iterating Over Slices
+    // Slices natively support foreach loops
+    foreach (item: string in vec_slice) {
+        printfln("Slice item: %s", item);
+    }
+
+    // 4. Passing Slices to Functions
+    // This function takes a slice view, accepting either array or vector slices seamlessly
+    process_data(static_arr[2..]); 
+
+    syscall(1, STDOUT, "Slicing complete.\n", 18);
+    return 0;
+}
+
+fn process_data(view: [:]i32) {
+    if (view.len() > 0) {
+        // Slices support direct indexing (panics if OOB)
+        printfln("First element in view: %d", view[0]);
+    }
+}
