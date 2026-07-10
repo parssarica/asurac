@@ -3227,7 +3227,7 @@ fn parse_expr<'a, 'src>(
                         op: op_str,
                         left: left.unwrap(),
                         right: right.unwrap().0,
-                        pos: tokens[i].place,
+                        pos: tokens[0].place,
                     })))
                 } else {
                     None
@@ -3319,7 +3319,7 @@ mod tests {
                     expr: 34,
                     pos: CodePlace::new(1, 6)
                 })),
-                pos: CodePlace::new(1, 6),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3348,7 +3348,7 @@ mod tests {
                     expr: 34,
                     pos: CodePlace::new(1, 7)
                 })),
-                pos: CodePlace::new(1, 7),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3377,7 +3377,7 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 6),
                 })),
-                pos: CodePlace::new(1, 6),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3408,9 +3408,9 @@ mod tests {
                         expr: 56,
                         pos: CodePlace::new(1, 11)
                     })),
-                    pos: CodePlace::new(1, 11),
+                    pos: CodePlace::new(1, 6),
                 })),
-                pos: CodePlace::new(1, 6),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3441,9 +3441,9 @@ mod tests {
                         expr: 56,
                         pos: CodePlace::new(1, 12)
                     })),
-                    pos: CodePlace::new(1, 12),
+                    pos: CodePlace::new(1, 7),
                 })),
-                pos: CodePlace::new(1, 6),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3470,7 +3470,7 @@ mod tests {
                         expr: 34,
                         pos: CodePlace::new(1, 7)
                     })),
-                    pos: CodePlace::new(1, 7),
+                    pos: CodePlace::new(1, 2),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("+"),
@@ -3482,9 +3482,9 @@ mod tests {
                         expr: 78,
                         pos: CodePlace::new(1, 19)
                     })),
-                    pos: CodePlace::new(1, 19),
+                    pos: CodePlace::new(1, 14),
                 })),
-                pos: CodePlace::new(1, 13),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3515,9 +3515,9 @@ mod tests {
                         expr: 4,
                         pos: CodePlace::new(1, 11)
                     })),
-                    pos: CodePlace::new(1, 11),
+                    pos: CodePlace::new(1, 6),
                 })),
-                pos: CodePlace::new(1, 6),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3544,7 +3544,7 @@ mod tests {
                         expr: 3,
                         pos: CodePlace::new(1, 5)
                     })),
-                    pos: CodePlace::new(1, 5),
+                    pos: CodePlace::new(1, 1),
                 })),
                 right: arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("/"),
@@ -3556,9 +3556,9 @@ mod tests {
                         expr: 2,
                         pos: CodePlace::new(1, 13)
                     })),
-                    pos: CodePlace::new(1, 13),
+                    pos: CodePlace::new(1, 9),
                 })),
-                pos: CodePlace::new(1, 9),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3615,7 +3615,7 @@ mod tests {
                         expr: 2,
                         pos: CodePlace::new(1, 7)
                     })),
-                    pos: CodePlace::new(1, 7),
+                    pos: CodePlace::new(1, 3),
                 })),
                 pos: CodePlace::new(1, 1),
             })),
@@ -3660,13 +3660,13 @@ mod tests {
                                 expr: "a",
                                 pos: CodePlace::new(1, 17)
                             })),
-                            pos: CodePlace::new(1, 17),
+                            pos: CodePlace::new(1, 13),
                         })),
-                        pos: CodePlace::new(1, 13),
+                        pos: CodePlace::new(1, 9),
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 })),
-                pos: CodePlace::new(1, 5),
+                pos: CodePlace::new(1, 1),
             })),
         );
     }
@@ -3691,7 +3691,7 @@ mod tests {
                     expr: 97,
                     pos: CodePlace::new(1, 8)
                 })),
-                pos: CodePlace::new(1, 8),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -3771,7 +3771,7 @@ mod tests {
                                 expr: 314,
                                 pos: CodePlace::new(1, 6)
                             })),
-                            pos: CodePlace::new(1, 6),
+                            pos: CodePlace::new(1, 2),
                         })),
                         pos: CodePlace::new(1, 2)
                     }))],
@@ -4076,7 +4076,7 @@ mod tests {
                         expr: 10,
                         pos: CodePlace::new(1, 11)
                     })),
-                    pos: CodePlace::new(1, 11),
+                    pos: CodePlace::new(1, 7),
                 })),
                 body: arena.alloc(Node::Expr(Expr::Block {
                     expr: Vec::new(),
@@ -4108,7 +4108,7 @@ mod tests {
                         expr: 0,
                         pos: CodePlace::new(1, 9)
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 }))),
                 cond: Some(arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("<"),
@@ -4120,7 +4120,7 @@ mod tests {
                         expr: 10,
                         pos: CodePlace::new(1, 16)
                     })),
-                    pos: CodePlace::new(1, 16),
+                    pos: CodePlace::new(1, 12),
                 }))),
                 update: Some(arena.alloc(Node::Expr(Expr::Binary {
                     op: Cow::Borrowed("+="),
@@ -4132,7 +4132,7 @@ mod tests {
                         expr: 1,
                         pos: CodePlace::new(1, 25)
                     })),
-                    pos: CodePlace::new(1, 25),
+                    pos: CodePlace::new(1, 20),
                 }))),
                 body: arena.alloc(Node::Expr(Expr::Block {
                     expr: Vec::new(),
@@ -4187,7 +4187,7 @@ mod tests {
                         expr: 0,
                         pos: CodePlace::new(1, 9)
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 }))),
                 cond: None,
                 update: Some(arena.alloc(Node::Expr(Expr::Binary {
@@ -4200,7 +4200,7 @@ mod tests {
                         expr: 1,
                         pos: CodePlace::new(1, 18)
                     })),
-                    pos: CodePlace::new(1, 18),
+                    pos: CodePlace::new(1, 13),
                 }))),
                 body: arena.alloc(Node::Expr(Expr::Block {
                     expr: Vec::new(),
@@ -4233,7 +4233,7 @@ mod tests {
                         expr: 10,
                         pos: CodePlace::new(1, 10)
                     })),
-                    pos: CodePlace::new(1, 10),
+                    pos: CodePlace::new(1, 6),
                 }))),
                 update: None,
                 body: arena.alloc(Node::Expr(Expr::Block {
@@ -4346,7 +4346,7 @@ mod tests {
                         expr: "b",
                         pos: CodePlace::new(1, 9)
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block {
                     expr: vec![],
@@ -4379,7 +4379,7 @@ mod tests {
                         expr: "b",
                         pos: CodePlace::new(1, 9)
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block {
                     expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
@@ -4422,7 +4422,7 @@ mod tests {
                         expr: "b",
                         pos: CodePlace::new(1, 9),
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block {
                     expr: vec![],
@@ -4458,7 +4458,7 @@ mod tests {
                         expr: "b",
                         pos: CodePlace::new(1, 9)
                     })),
-                    pos: CodePlace::new(1, 9),
+                    pos: CodePlace::new(1, 5),
                 })),
                 then: arena.alloc(Node::Expr(Expr::Block {
                     expr: vec![],
@@ -4475,7 +4475,7 @@ mod tests {
                             expr: "b",
                             pos: CodePlace::new(1, 28)
                         })),
-                        pos: CodePlace::new(1, 28),
+                        pos: CodePlace::new(1, 24),
                     })),
                     then: arena.alloc(Node::Expr(Expr::Block {
                         expr: vec![],
@@ -4519,7 +4519,7 @@ mod tests {
                             expr: "b",
                             pos: CodePlace::new(1, 26)
                         })),
-                        pos: CodePlace::new(1, 26),
+                        pos: CodePlace::new(1, 22),
                     })),
                     then: arena.alloc(Node::Expr(Expr::Block {
                         expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
@@ -5626,7 +5626,7 @@ mod tests {
                         expr: 1,
                         pos: CodePlace::new(1, 11)
                     })),
-                    pos: CodePlace::new(1, 11),
+                    pos: CodePlace::new(1, 7),
                 })),
                 pos: CodePlace::new(1, 1),
             }))]
@@ -5657,7 +5657,7 @@ mod tests {
                                     expr: 1,
                                     pos: CodePlace::new(1, 12)
                                 })),
-                                pos: CodePlace::new(1, 12),
+                                pos: CodePlace::new(1, 8),
                             })),
                             pos: CodePlace::new(1, 8)
                         })),
@@ -5672,7 +5672,7 @@ mod tests {
                                     expr: 2,
                                     pos: CodePlace::new(1, 19)
                                 })),
-                                pos: CodePlace::new(1, 19),
+                                pos: CodePlace::new(1, 15),
                             })),
                             pos: CodePlace::new(1, 15)
                         }))
@@ -5738,7 +5738,7 @@ mod tests {
                             expr: 2,
                             pos: CodePlace::new(1, 22)
                         })),
-                        pos: CodePlace::new(1, 22),
+                        pos: CodePlace::new(1, 18),
                     })),
                     pos: CodePlace::new(1, 18),
                 }))),
@@ -5975,7 +5975,7 @@ mod tests {
                     expr: "explosionEffectGoesHere",
                     pos: CodePlace::new(1, 14)
                 })),
-                pos: CodePlace::new(1, 14),
+                pos: CodePlace::new(1, 1),
             })),
         );
     }
@@ -6026,7 +6026,7 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 14),
                 })),
-                pos: CodePlace::new(1, 14),
+                pos: CodePlace::new(1, 1),
             })),
         );
     }
@@ -6539,7 +6539,7 @@ mod tests {
                     expr: true,
                     pos: CodePlace::new(1, 10)
                 })),
-                pos: CodePlace::new(1, 10),
+                pos: CodePlace::new(1, 1),
             }))
         );
     }
@@ -6598,7 +6598,7 @@ mod tests {
                             expr: 5,
                             pos: CodePlace::new(1, 9)
                         })),
-                        pos: CodePlace::new(1, 9),
+                        pos: CodePlace::new(1, 5),
                     })),
                     then: arena.alloc(Node::Expr(Expr::Block {
                         expr: Vec::new(),

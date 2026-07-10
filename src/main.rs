@@ -88,6 +88,9 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::TypeMismatch { expected, found } => {
                     println!("Type mismatch at line {}. Expected {}, found {}.", e.1.line, expected, found);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::BinaryOperationOnUnsupportedTypes { lhs, rhs } => {
+                    println!("Binary operation on unsupported types at line {}. Left {}, Right {}.", e.1.line, lhs, rhs);
+                },
             },
         });
         std::process::exit(1);
