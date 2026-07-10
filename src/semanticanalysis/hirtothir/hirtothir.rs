@@ -506,6 +506,17 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ispublic: *ispublic,
             }
         }
+        HirStmt::ExprStmt(hirnode) => ThirStmt::ExprStmt(lowerexpr(
+            arena,
+            tyarena,
+            hirnode,
+            symtable,
+            definitions,
+            scopes,
+            thirdefinitions,
+            thirscopes,
+            None,
+        )?),
         _ => todo!(),
     };
     let thir = arena.alloc(ThirNode::Stmt {
@@ -608,5 +619,52 @@ mod tests {
         });
 
         assert_eq!(thir, (vec![vardecl], vec![Some(vardecl)], vec![None]),);
+    }
+
+    #[test]
+    fn lower_to_thir_test2() {
+        let tokens = lexer(b"5;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+
+        assert_eq!(
+            thir,
+            (
+                vec![&*thirarena.alloc(ThirNode::Stmt {
+                    stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Number(5),
+                        ty: &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("i32"),
+                            pos: CodePlace::new(1, 1),
+                        }),
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })],
+                Vec::new(),
+                vec![None]
+            )
+        );
     }
 }
