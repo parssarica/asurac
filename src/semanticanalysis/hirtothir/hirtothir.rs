@@ -516,6 +516,17 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
     };
 
     let loweredstmt = match hirstmt {
+        HirStmt::ExprStmt(hirnode) => ThirStmt::ExprStmt(lowerexpr(
+            arena,
+            tyarena,
+            hirnode,
+            symtable,
+            definitions,
+            scopes,
+            thirdefinitions,
+            thirscopes,
+            None,
+        )?),
         HirStmt::Const {
             name,
             vartype,
@@ -554,17 +565,44 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ispublic: *ispublic,
             }
         }
-        HirStmt::ExprStmt(hirnode) => ThirStmt::ExprStmt(lowerexpr(
-            arena,
-            tyarena,
-            hirnode,
-            symtable,
-            definitions,
-            scopes,
-            thirdefinitions,
-            thirscopes,
-            None,
-        )?),
+        HirStmt::Mut {
+            name,
+            vartype,
+            value,
+            ispublic,
+        } => {
+            let ty = lowertype(
+                arena,
+                tyarena,
+                vartype,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?;
+            ThirStmt::Mut {
+                name: name,
+                vartype: ty,
+                value: {
+                    match value {
+                        Some(s) => Some(lowerexpr(
+                            arena,
+                            tyarena,
+                            s,
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                            Some(&ty),
+                        )?),
+                        None => None,
+                    }
+                },
+                ispublic: *ispublic,
+            }
+        }
         _ => todo!(),
     };
     let thir = arena.alloc(ThirNode::Stmt {
@@ -624,7 +662,7 @@ mod tests {
 
     #[test]
     fn lower_to_thir_test1() {
-        let tokens = lexer(b"const x: i32 = 5;").unwrap();
+        let tokens = lexer(b"const x: i32 = 5; mut x: i32 = 5;").unwrap();
         let astarena = Arena::new();
         let asts = parse(&astarena, &tokens).unwrap();
         let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
@@ -652,6 +690,10 @@ mod tests {
             tytype: ThirTypeKind::Normal("i32"),
             pos: CodePlace::new(1, 10),
         });
+        let vartype2 = thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 26),
+        });
         let vardecl = &*thirarena.alloc(ThirNode::Stmt {
             stmt: ThirStmt::Const {
                 name: "x",
@@ -665,8 +707,28 @@ mod tests {
             },
             pos: CodePlace::new(1, 1),
         });
+        let vardecl2 = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Mut {
+                name: "x",
+                vartype: vartype2,
+                value: Some(thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Number(5),
+                    ty: vartype2,
+                    pos: CodePlace::new(1, 32),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 19),
+        });
 
-        assert_eq!(thir, (vec![vardecl], vec![Some(vardecl)], vec![None]),);
+        assert_eq!(
+            thir,
+            (
+                vec![vardecl, vardecl2],
+                vec![Some(vardecl), Some(vardecl2)],
+                vec![None]
+            ),
+        );
     }
 
     #[test]
