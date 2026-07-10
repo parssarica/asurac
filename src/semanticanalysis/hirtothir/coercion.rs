@@ -1,4 +1,5 @@
 use crate::semanticanalysis::hirtothir::hirtothir::{ThirType, ThirTypeKind};
+use crate::CodePlace;
 
 impl<'thir, 'src> ThirType<'thir, 'src> {
     pub fn is_number(&self) -> bool {
@@ -41,17 +42,56 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
         }
     }
 
+    pub fn is_string(&self) -> bool {
+        match self.tytype {
+            ThirTypeKind::Normal(name) if name == "string" => true,
+            _ => false,
+        }
+    }
+
+    pub fn is_char(&self) -> bool {
+        match self.tytype {
+            ThirTypeKind::Normal(name) if name == "char" => true,
+            _ => false,
+        }
+    }
+
+    pub fn is_u8(&self) -> bool {
+        match self.tytype {
+            ThirTypeKind::Normal(name) if name == "u8" => true,
+            _ => false,
+        }
+    }
+
+    pub fn is_slice_type(&self, expectedtype: &str) -> bool {
+        match self.tytype {
+            ThirTypeKind::Slice(name)
+                if name.coerces_with(&ThirType {
+                    tytype: ThirTypeKind::Normal(expectedtype),
+                    pos: CodePlace::new(1, 1),
+                }) =>
+            {
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn coerces_with(&self, other: &Self) -> bool {
         (self == other)
             || (self.is_number() && other.is_number())
             || (other.is_slice() && self.is_array())
+            || (other.is_slice() && self.is_string() && (other.is_slice_type("u8")))
+            || (other.is_slice()
+                && self.is_slice()
+                && other.is_slice_type("u8")
+                && other.is_slice_type("char"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CodePlace;
     use typed_arena::Arena;
 
     #[test]
@@ -185,6 +225,55 @@ mod tests {
     }
 
     #[test]
+    fn is_string_test1() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("string"),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.is_string());
+        assert!(!ty.is_char());
+        assert!(!ty.is_u8());
+    }
+
+    #[test]
+    fn is_char_test1() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("char"),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.is_char());
+    }
+
+    #[test]
+    fn is_u8_test1() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("u8"),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.is_u8());
+    }
+
+    #[test]
+    fn is_slice_type_test1() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("u8"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(!ty.is_slice_type("string"));
+    }
+
+    #[test]
     fn coerces_with_test1() {
         let arena = Arena::new();
         let ty = arena.alloc(ThirType {
@@ -238,6 +327,45 @@ mod tests {
             tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
                 tytype: ThirTypeKind::Normal("u64"),
                 pos: CodePlace::new(1, 4),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.coerces_with(ty2));
+    }
+
+    #[test]
+    fn coerces_with_test5() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("u8"),
+                pos: CodePlace::new(1, 4),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("char"),
+                pos: CodePlace::new(1, 4),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.coerces_with(ty2));
+    }
+
+    #[test]
+    fn coerces_with_test7() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("string"),
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("char"),
+                pos: CodePlace::new(1, 1),
             })),
             pos: CodePlace::new(1, 1),
         });

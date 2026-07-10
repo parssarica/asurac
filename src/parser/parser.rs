@@ -1951,7 +1951,7 @@ fn parse_stmt<'a, 'src>(
                     let mut tokprog = expr.as_ref().unwrap().1;
                     let e = arena.alloc(Node::Stmt(Stmt::ExprStmt {
                         stmt: expr.as_ref().unwrap().0,
-                        pos: tokens[0].place,
+                        pos: tokens[i].place,
                     }));
                     if expr_require_semicolon(expr.as_ref().unwrap().0) {
                         match *gettok!(tokens, tokprog + i) {
@@ -5674,7 +5674,7 @@ mod tests {
                                 })),
                                 pos: CodePlace::new(1, 19),
                             })),
-                            pos: CodePlace::new(1, 8)
+                            pos: CodePlace::new(1, 15)
                         }))
                     ],
                     pos: CodePlace::new(1, 8)

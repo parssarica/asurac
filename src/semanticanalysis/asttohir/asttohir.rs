@@ -2980,7 +2980,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 13),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 8),
                 }),
             ],
             Vec::new(),
@@ -2995,7 +2995,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(hir, correcthir,);
+        assert_eq!(hir, correcthir);
     }
 
     #[test]
@@ -3072,7 +3072,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 22),
                     })),
-                    pos: CodePlace::new(1, 2),
+                    pos: CodePlace::new(1, 18),
                 }),
             ]),
             pos: CodePlace::new(1, 2),
@@ -4064,7 +4064,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 18),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 17),
                 }),
             ],
             vec![Some(&*fncdecl), Some(&*fncdecl)],
@@ -4124,7 +4124,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 24),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 22),
                 }),
             ],
             vec![Some(structdecl)],
@@ -4190,7 +4190,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 22),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 22),
                 }),
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -4203,7 +4203,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 38),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 38),
                 }),
             ],
             vec![Some(structdecl)],
@@ -4358,7 +4358,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 22),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 22),
                 }),
             ],
             Vec::new(),
@@ -4487,7 +4487,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 19),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 19),
                 }),
             ],
             vec![Some(vardecl)],
@@ -4558,7 +4558,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 19),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 19),
                 }),
             ],
             vec![Some(vardecl)],
@@ -4609,7 +4609,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 18),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 17),
                 }),
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -4619,7 +4619,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 23),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 22),
                 }),
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -4629,7 +4629,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 27),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 27),
                 }),
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -4639,7 +4639,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 32),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 32),
                 }),
             ],
             vec![Some(vardecl)],
@@ -4714,7 +4714,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 11),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 11),
                 }),
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -4724,7 +4724,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 20),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 20),
                 }),
                 &*hirarena.alloc(HirNode::Stmt {
                     stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
@@ -4734,7 +4734,7 @@ mod tests {
                         })),
                         pos: CodePlace::new(1, 31),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 31),
                 }),
             ],
             Vec::new(),
@@ -4946,7 +4946,7 @@ mod tests {
                         },
                         pos: CodePlace::new(1, 19),
                     })),
-                    pos: CodePlace::new(1, 1),
+                    pos: CodePlace::new(1, 19),
                 }),
             ],
             vec![Some(vardecl)],
