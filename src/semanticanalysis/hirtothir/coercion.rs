@@ -44,7 +44,7 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
     pub fn coerces_with(&self, other: &Self) -> bool {
         (self == other)
             || (self.is_number() && other.is_number())
-            || (self.is_slice() && other.is_array())
+            || (other.is_slice() && self.is_array())
     }
 }
 
@@ -225,13 +225,6 @@ mod tests {
     fn coerces_with_test4() {
         let arena = Arena::new();
         let ty = arena.alloc(ThirType {
-            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
-                tytype: ThirTypeKind::Normal("u64"),
-                pos: CodePlace::new(1, 4),
-            })),
-            pos: CodePlace::new(1, 1),
-        });
-        let ty2 = arena.alloc(ThirType {
             tytype: ThirTypeKind::Array {
                 size: None,
                 arrtype: arena.alloc(ThirType {
@@ -239,6 +232,13 @@ mod tests {
                     pos: CodePlace::new(1, 4),
                 }),
             },
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("u64"),
+                pos: CodePlace::new(1, 4),
+            })),
             pos: CodePlace::new(1, 1),
         });
 

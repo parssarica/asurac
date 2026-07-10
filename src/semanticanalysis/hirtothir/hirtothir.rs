@@ -5,6 +5,24 @@ use crate::CodePlace;
 use std::borrow::Cow;
 use typed_arena::Arena;
 
+macro_rules! expecttype {
+    ($expected:expr, $found:expr, $position:expr) => {
+        match $found {
+            _ if $expected.is_none() => $found,
+            _ if $found.coerces_with($expected.unwrap()) => $expected.unwrap(),
+            _ => {
+                return Err(vec![(
+                    HirToThirLoweringError::TypeMismatch {
+                        expected: format!("{:?}", $expected),
+                        found: format!("{:?}", $found),
+                    },
+                    $position,
+                )])
+            }
+        }
+    };
+}
+
 #[derive(PartialEq, Debug, Clone)]
 pub enum ThirNode<'thir, 'src> {
     Expr {
@@ -410,28 +428,14 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
     let (loweredexpr, ty) = match hirexpr {
         HirExpr::Number(n) => {
-            let ty = match expectedtype {
-                Some(n) if n.is_number() => n,
-                Some(_) => {
-                    return Err(vec![(
-                        HirToThirLoweringError::TypeMismatch {
-                            expected: format!(
-                                "{:?}",
-                                ThirType {
-                                    tytype: ThirTypeKind::Normal("i32"),
-                                    pos: *pos,
-                                }
-                            ),
-                            found: format!("{:?}", n),
-                        },
-                        *pos,
-                    )])
-                }
-                None => tyarena.alloc(ThirType {
+            let ty = expecttype!(
+                expectedtype,
+                tyarena.alloc(ThirType {
                     tytype: ThirTypeKind::Normal("i32"),
                     pos: *pos,
                 }),
-            };
+                *pos
+            );
 
             (ThirExpr::Number(*n), ty)
         }
