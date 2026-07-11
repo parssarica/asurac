@@ -654,6 +654,27 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ty,
             )
         }
+        HirExpr::Yield(expr) => {
+            let lowered = lowerexpr(
+                arena,
+                tyarena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                None,
+            )?;
+            let ty = &*tyarena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: *pos,
+            });
+
+            _ = expecttype!(expectedtype, ty, *pos);
+
+            (ThirExpr::Yield(lowered), ty)
+        }
         _ => todo!(),
     };
     let thir = arena.alloc(ThirNode::Expr {
@@ -1405,6 +1426,60 @@ mod tests {
                     })
                 ],
                 vec![Some(vardecl)],
+                vec![None]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test10() {
+        let tokens = lexer(b"yield 5;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+
+        assert_eq!(
+            thir,
+            (
+                vec![&*thirarena.alloc(ThirNode::Stmt {
+                    stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Yield(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Number(5),
+                            ty: thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("i32"),
+                                pos: CodePlace::new(1, 7),
+                            }),
+                            pos: CodePlace::new(1, 7),
+                        })),
+                        ty: thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Unit,
+                            pos: CodePlace::new(1, 1),
+                        }),
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })],
+                Vec::new(),
                 vec![None]
             )
         );
