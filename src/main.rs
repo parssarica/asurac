@@ -91,6 +91,9 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::BinaryOperationOnUnsupportedTypes { lhs, rhs } => {
                     println!("Binary operation on unsupported types at line {}. Left {}, Right {}.", e.1.line, lhs, rhs);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::AssignmentOnUnsupportedTypes { lhs, rhs } => {
+                    println!("Assignment on unsupported types at line {}. Left {}, Right {}.", e.1.line, lhs, rhs);
+                },
             },
         });
         std::process::exit(1);
