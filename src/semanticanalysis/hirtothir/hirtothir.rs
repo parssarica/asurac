@@ -226,6 +226,18 @@ pub enum HirToThirLoweringError {
     AssignmentOnUnsupportedTypes { lhs: String, rhs: String },
 }
 
+fn is_comparison_operator(op: &str) -> bool {
+    op == ">"
+        || op == "<"
+        || op == "!"
+        || op == ">="
+        || op == "<="
+        || op == "=="
+        || op == "!="
+        || op == "&&"
+        || op == "||"
+}
+
 fn lowersidetables<'thir, 'symhir, 'hir, 'src>(
     loweredhir: &'hir HirNode<'hir, 'src>,
     lowered: &'thir ThirNode<'thir, 'src>,
@@ -564,6 +576,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             )
         }
         HirExpr::Binary { op, left, right } => {
+            let is_comparison_op = is_comparison_operator(&op);
             let lhs = lowerexpr(
                 arena,
                 tyarena,
@@ -573,7 +586,11 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 scopes,
                 thirdefinitions,
                 thirscopes,
-                expectedtype,
+                if !is_comparison_op {
+                    expectedtype
+                } else {
+                    None
+                },
             )?;
             let rhs = lowerexpr(
                 arena,
@@ -584,7 +601,11 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 scopes,
                 thirdefinitions,
                 thirscopes,
-                expectedtype,
+                if !is_comparison_op {
+                    expectedtype
+                } else {
+                    None
+                },
             )?;
 
             let lhsty = match lhs {
@@ -609,6 +630,11 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             let ty = if expectedtype.is_some() {
                 expectedtype.unwrap()
+            } else if is_comparison_op {
+                &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("bool"),
+                    pos: *pos,
+                })
             } else if lhsty.coerces_with(rhsty) {
                 lhsty
             } else {
@@ -637,13 +663,33 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 expectedtype,
             )?;
 
-            let ty = if expectedtype.is_some() {
+            let lowered_ty = match lowered {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            let is_comparison_op = is_comparison_operator(&op);
+            let compare_ty = tyarena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("bool"),
+                pos: *pos,
+            });
+
+            _ = expecttype!(
+                expectedtype,
+                if is_comparison_op {
+                    &*compare_ty
+                } else {
+                    *lowered_ty
+                },
+                *pos
+            );
+
+            let ty = if is_comparison_op {
+                compare_ty
+            } else if expectedtype.is_some() {
                 expectedtype.unwrap()
             } else {
-                match lowered {
-                    ThirNode::Expr { ty, .. } => ty,
-                    _ => unreachable!(),
-                }
+                lowered_ty
             };
 
             (
@@ -652,6 +698,93 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     expr: lowered,
                 },
                 ty,
+            )
+        }
+        HirExpr::If {
+            condition,
+            then,
+            elsebranch,
+        } => {
+            let condition_lowered = lowerexpr(
+                arena,
+                tyarena,
+                condition,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                Some(tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("bool"),
+                    pos: *pos,
+                })),
+            )?;
+            let condition_ty = match condition_lowered {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            if !condition_ty.coerces_with(&ThirType {
+                tytype: ThirTypeKind::Normal("bool"),
+                pos: *pos,
+            }) {
+                return Err(vec![(
+                    HirToThirLoweringError::TypeMismatch {
+                        expected: "bool".to_string(),
+                        found: format!("{:?}", condition_ty),
+                    },
+                    *pos,
+                )]);
+            }
+            let then_lowered = lowerexpr(
+                arena,
+                tyarena,
+                then,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                expectedtype,
+            )?;
+            let then_ty = match then_lowered {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            _ = expecttype!(expectedtype, then_ty, *pos);
+
+            let elsebranch_lowered = if let Some(e) = elsebranch {
+                let elsebranch_lowered = lowerexpr(
+                    arena,
+                    tyarena,
+                    e,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    expectedtype,
+                )?;
+                let elsebranch_ty = match elsebranch_lowered {
+                    ThirNode::Expr { ty, .. } => ty,
+                    _ => unreachable!(),
+                };
+
+                _ = expecttype!(expectedtype, elsebranch_ty, *pos);
+
+                Some(elsebranch_lowered)
+            } else {
+                None
+            };
+
+            (
+                ThirExpr::If {
+                    condition: condition_lowered,
+                    then: then_lowered,
+                    elsebranch: elsebranch_lowered,
+                },
+                *then_ty,
             )
         }
         HirExpr::Block(stmts) => {
@@ -1666,6 +1799,90 @@ mod tests {
         assert_eq!(
             thir,
             (vec![vardecl], vec![Some(vardecl)], vec![None, Some(block)])
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test13() {
+        let tokens = lexer(b"if (10 > 5) {}").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let block = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 14),
+            }),
+            pos: CodePlace::new(1, 14),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![&*thirarena.alloc(ThirNode::Stmt {
+                    stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::If {
+                            condition: &*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Binary {
+                                    op: ">".to_string(),
+                                    left: &*thirarena.alloc(ThirNode::Expr {
+                                        expr: ThirExpr::Number(10),
+                                        ty: thirtypearena.alloc(ThirType {
+                                            tytype: ThirTypeKind::Normal("i32"),
+                                            pos: CodePlace::new(1, 5),
+                                        }),
+                                        pos: CodePlace::new(1, 5),
+                                    }),
+                                    right: &*thirarena.alloc(ThirNode::Expr {
+                                        expr: ThirExpr::Number(5),
+                                        ty: thirtypearena.alloc(ThirType {
+                                            tytype: ThirTypeKind::Normal("i32"),
+                                            pos: CodePlace::new(1, 10),
+                                        }),
+                                        pos: CodePlace::new(1, 10),
+                                    })
+                                },
+                                ty: thirtypearena.alloc(ThirType {
+                                    tytype: ThirTypeKind::Normal("bool"),
+                                    pos: CodePlace::new(1, 1),
+                                }),
+                                pos: CodePlace::new(1, 5),
+                            }),
+                            then: block,
+                            elsebranch: None,
+                        },
+                        ty: thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Unit,
+                            pos: CodePlace::new(1, 14),
+                        }),
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })],
+                Vec::new(),
+                vec![None, Some(block)]
+            )
         );
     }
 }
