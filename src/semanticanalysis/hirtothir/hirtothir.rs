@@ -1040,6 +1040,40 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ispublic: *ispublic,
             }
         }
+        HirStmt::While { body, cond } => {
+            let condty = &*tyarena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("bool"),
+                pos: *pos,
+            });
+
+            let cond_lowered = lowerexpr(
+                arena,
+                tyarena,
+                cond,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                Some(condty),
+            )?;
+            let body_lowered = lowerexpr(
+                arena,
+                tyarena,
+                body,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                None,
+            )?;
+
+            ThirStmt::While {
+                cond: cond_lowered,
+                body: body_lowered,
+            }
+        }
         _ => todo!(),
     };
     let thir = arena.alloc(ThirNode::Stmt {
@@ -2098,5 +2132,81 @@ mod tests {
         });
 
         assert_eq!(thir, (vec![vardecl], vec![Some(vardecl)], vec![None]));
+    }
+
+    #[test]
+    fn lower_to_thir_test16() {
+        let tokens = lexer(b"while (1 == 1) {}").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let body = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 17),
+            }),
+            pos: CodePlace::new(1, 17),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![&*thirarena.alloc(ThirNode::Stmt {
+                    stmt: ThirStmt::While {
+                        cond: &*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Binary {
+                                op: "==".to_string(),
+                                left: &*thirarena.alloc(ThirNode::Expr {
+                                    expr: ThirExpr::Number(1),
+                                    ty: &*thirtypearena.alloc(ThirType {
+                                        tytype: ThirTypeKind::Normal("i32"),
+                                        pos: CodePlace::new(1, 8),
+                                    }),
+                                    pos: CodePlace::new(1, 8),
+                                }),
+                                right: &*thirarena.alloc(ThirNode::Expr {
+                                    expr: ThirExpr::Number(1),
+                                    ty: &*thirtypearena.alloc(ThirType {
+                                        tytype: ThirTypeKind::Normal("i32"),
+                                        pos: CodePlace::new(1, 13),
+                                    }),
+                                    pos: CodePlace::new(1, 13),
+                                }),
+                            },
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("bool"),
+                                pos: CodePlace::new(1, 1),
+                            }),
+                            pos: CodePlace::new(1, 8),
+                        }),
+                        body: body,
+                    },
+                    pos: CodePlace::new(1, 1),
+                })],
+                Vec::new(),
+                vec![None, Some(body)]
+            )
+        );
     }
 }
