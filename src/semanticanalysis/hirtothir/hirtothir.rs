@@ -58,7 +58,7 @@ pub enum ThirStmt<'thir, 'src> {
     FunctionDefinition {
         name: &'src str,
         arguments: Vec<(&'src str, &'thir ThirType<'thir, 'src>)>,
-        returntype: Option<&'thir ThirType<'thir, 'src>>,
+        returntype: &'thir ThirType<'thir, 'src>,
         body: &'thir ThirNode<'thir, 'src>,
         ispublic: bool,
         generics: Vec<(&'src str, Vec<&'thir ThirType<'thir, 'src>>)>,
@@ -1093,6 +1093,139 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
             ThirStmt::While {
                 cond: cond_lowered,
                 body: body_lowered,
+            }
+        }
+        HirStmt::FunctionDefinition {
+            name,
+            arguments,
+            returntype,
+            body,
+            ispublic,
+            generics,
+        } => {
+            let arguments_lowered = {
+                let mut args_lowered = Vec::new();
+                for arg in arguments {
+                    args_lowered.push((
+                        arg.0,
+                        lowertype(
+                            arena,
+                            tyarena,
+                            &(arg.1),
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                        )?,
+                    ));
+                }
+
+                args_lowered
+            };
+
+            let returntype_lowered = match returntype {
+                Some(n) => lowertype(
+                    arena,
+                    tyarena,
+                    n,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?,
+                None => &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Unit,
+                    pos: *pos,
+                }),
+            };
+
+            let body_lowered = lowerexpr(
+                arena,
+                tyarena,
+                body,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                None,
+            )?;
+            let body_stmts = match body_lowered {
+                ThirNode::Expr {
+                    expr: ThirExpr::Block(stmts),
+                    ..
+                } => stmts,
+                _ => unreachable!(),
+            };
+
+            // TODO: Change to recursive logic with traversal function
+            for stmt in body_stmts {
+                match stmt {
+                    ThirNode::Stmt {
+                        stmt:
+                            ThirStmt::ExprStmt(ThirNode::Expr {
+                                expr:
+                                    ThirExpr::Return(ThirNode::Expr {
+                                        ty: returned_value,
+                                        pos: returnpos,
+                                        ..
+                                    }),
+                                ..
+                            }),
+                        ..
+                    } => {
+                        if (!returned_value.coerces_with(returntype_lowered))
+                            && (!returntype_lowered.coerces_with(returned_value))
+                        {
+                            return Err(vec![(
+                                HirToThirLoweringError::TypeMismatch {
+                                    expected: format!("{:?}", returntype_lowered),
+                                    found: format!("{:?}", returned_value),
+                                },
+                                *returnpos,
+                            )]);
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+            }
+
+            let generics_lowered = {
+                let mut generics_lowered: Vec<(&'src str, Vec<&'thir ThirType<'thir, 'src>>)> =
+                    Vec::new();
+
+                for generic in generics {
+                    generics_lowered.push((generic.0, {
+                        let mut generictys: Vec<&'thir ThirType<'thir, 'src>> = Vec::new();
+                        for ty in &(generic.1) {
+                            generictys.push(lowertype(
+                                arena,
+                                tyarena,
+                                ty,
+                                symtable,
+                                definitions,
+                                scopes,
+                                thirdefinitions,
+                                thirscopes,
+                            )?);
+                        }
+
+                        generictys
+                    }));
+                }
+
+                generics_lowered
+            };
+
+            ThirStmt::FunctionDefinition {
+                name: name,
+                arguments: arguments_lowered,
+                returntype: returntype_lowered,
+                body: body_lowered,
+                ispublic: *ispublic,
+                generics: generics_lowered,
             }
         }
         _ => todo!(),
@@ -2282,6 +2415,139 @@ mod tests {
                 Vec::new(),
                 vec![None]
             )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test18() {
+        let tokens = lexer(b"pub fn x(a: T) -> u64 generic T {return 5;}").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let block = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(vec![&*thirarena.alloc(ThirNode::Stmt {
+                stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Return(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Number(5),
+                        ty: &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("i32"),
+                            pos: CodePlace::new(1, 41),
+                        }),
+                        pos: CodePlace::new(1, 41),
+                    })),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Unit,
+                        pos: CodePlace::new(1, 34),
+                    }),
+                    pos: CodePlace::new(1, 34),
+                })),
+                pos: CodePlace::new(1, 34),
+            })]),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 34),
+            }),
+            pos: CodePlace::new(1, 34),
+        });
+        let fncdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::FunctionDefinition {
+                name: "x",
+                arguments: vec![(
+                    "a",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("T"),
+                        pos: CodePlace::new(1, 13),
+                    }),
+                )],
+                returntype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("u64"),
+                    pos: CodePlace::new(1, 19),
+                }),
+                body: block,
+                ispublic: true,
+                generics: vec![("T", Vec::new())],
+            },
+            pos: CodePlace::new(1, 5),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![fncdecl],
+                vec![Some(fncdecl), Some(fncdecl)],
+                vec![None, Some(fncdecl), Some(block)]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test19() {
+        let tokens = lexer(b"fn x() -> i32 {return true;}").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir_err = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            thir_err,
+            vec![(
+                HirToThirLoweringError::TypeMismatch {
+                    expected: format!(
+                        "{:?}",
+                        &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("i32"),
+                            pos: CodePlace::new(1, 11)
+                        })
+                    ),
+                    found: format!(
+                        "{:?}",
+                        &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("bool"),
+                            pos: CodePlace::new(1, 23)
+                        })
+                    ),
+                },
+                CodePlace::new(1, 23)
+            )]
         );
     }
 }
