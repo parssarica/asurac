@@ -1374,6 +1374,67 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             ThirStmt::Defer(loweredblock)
         }
+        HirStmt::Overload {
+            op,
+            selfarg,
+            othername,
+            othertype,
+            returntype,
+            block,
+            ispublic,
+        } => {
+            let selfarg_lowered = lowertype(
+                arena,
+                tyarena,
+                selfarg,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?;
+            let othertype_lowered = lowertype(
+                arena,
+                tyarena,
+                othertype,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?;
+            let returntype_lowered = lowertype(
+                arena,
+                tyarena,
+                returntype,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?;
+            let block_lowered = lowerexpr(
+                arena,
+                tyarena,
+                block,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                None,
+            )?;
+
+            ThirStmt::Overload {
+                op: op,
+                selfarg: selfarg_lowered,
+                othername: othername,
+                othertype: othertype_lowered,
+                returntype: returntype_lowered,
+                block: block_lowered,
+                ispublic: *ispublic,
+            }
+        }
         _ => todo!(),
     };
     let thir = arena.alloc(ThirNode::Stmt {
@@ -2942,6 +3003,96 @@ mod tests {
                 ],
                 vec![Some(vardecl)],
                 vec![None]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test23() {
+        let tokens = lexer(b"struct X { operator +(self*, other: X) -> X {} }").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let overloadbody = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 46),
+            }),
+            pos: CodePlace::new(1, 46),
+        });
+        let overloaddecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Overload {
+                op: "+",
+                selfarg: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("self"),
+                        pos: CodePlace::new(1, 23),
+                    })),
+                    pos: CodePlace::new(1, 23),
+                }),
+                othername: "other",
+                othertype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("X"),
+                    pos: CodePlace::new(1, 37),
+                }),
+                returntype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("X"),
+                    pos: CodePlace::new(1, 43),
+                }),
+                block: overloadbody,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 21),
+        });
+        let structdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Struct {
+                name: "X",
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: vec![overloaddecl],
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![structdecl],
+                vec![
+                    Some(structdecl),
+                    Some(overloaddecl),
+                    Some(overloaddecl),
+                    Some(overloaddecl)
+                ],
+                vec![
+                    None,
+                    Some(overloaddecl),
+                    Some(overloaddecl),
+                    Some(overloadbody)
+                ]
             )
         );
     }
