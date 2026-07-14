@@ -946,7 +946,10 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 *lowered_ty,
             )
         }
-        HirExpr::Return(expr) => {
+        HirExpr::Return(expr)
+        | HirExpr::Yield(expr)
+        | HirExpr::Panic(expr)
+        | HirExpr::Free(expr) => {
             let lowered = lowerexpr(
                 arena,
                 tyarena,
@@ -965,28 +968,16 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             _ = expecttype!(expectedtype, ty, *pos);
 
-            (ThirExpr::Return(lowered), ty)
-        }
-        HirExpr::Yield(expr) => {
-            let lowered = lowerexpr(
-                arena,
-                tyarena,
-                expr,
-                symtable,
-                definitions,
-                scopes,
-                thirdefinitions,
-                thirscopes,
-                None,
-            )?;
-            let ty = &*tyarena.alloc(ThirType {
-                tytype: ThirTypeKind::Unit,
-                pos: *pos,
-            });
-
-            _ = expecttype!(expectedtype, ty, *pos);
-
-            (ThirExpr::Yield(lowered), ty)
+            (
+                match hirexpr {
+                    HirExpr::Return(_) => ThirExpr::Return(lowered),
+                    HirExpr::Yield(_) => ThirExpr::Yield(lowered),
+                    HirExpr::Panic(_) => ThirExpr::Panic(lowered),
+                    HirExpr::Free(_) => ThirExpr::Free(lowered),
+                    _ => unreachable!(),
+                },
+                ty,
+            )
         }
         _ => todo!(),
     };
@@ -3093,6 +3084,80 @@ mod tests {
                     Some(overloaddecl),
                     Some(overloadbody)
                 ]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test24() {
+        let tokens = lexer(b"panic 5; free 5;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let integertype_creator = |col: usize| {
+            &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, col),
+            })
+        };
+        let unittype_creator = |col: usize| {
+            &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, col),
+            })
+        };
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Panic(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(5),
+                                ty: integertype_creator(7),
+                                pos: CodePlace::new(1, 7),
+                            })),
+                            ty: unittype_creator(1),
+                            pos: CodePlace::new(1, 1),
+                        })),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Free(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(5),
+                                ty: integertype_creator(15),
+                                pos: CodePlace::new(1, 15),
+                            })),
+                            ty: unittype_creator(10),
+                            pos: CodePlace::new(1, 10),
+                        })),
+                        pos: CodePlace::new(1, 10),
+                    })
+                ],
+                Vec::new(),
+                vec![None,]
             )
         );
     }
