@@ -1365,6 +1365,83 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             ThirStmt::Defer(loweredblock)
         }
+        HirStmt::Enum {
+            enumname,
+            enumtype,
+            fields,
+            methods,
+            overloads,
+            ispublic,
+        } => {
+            let enumtype_lowered = lowertype(
+                arena,
+                tyarena,
+                enumtype,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+            )?;
+            let mut fields_lowered: Vec<(&'src str, Option<&'thir ThirNode<'thir, 'src>>)> =
+                Vec::new();
+            let mut methods_lowered: Vec<&'thir ThirNode<'thir, 'src>> = Vec::new();
+            let mut overloads_lowered: Vec<&'thir ThirNode<'thir, 'src>> = Vec::new();
+
+            for field in fields {
+                fields_lowered.push((field.0, {
+                    match &(field.1) {
+                        Some(n) => Some(lowerexpr(
+                            arena,
+                            tyarena,
+                            n,
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                            Some(enumtype_lowered),
+                        )?),
+                        None => None,
+                    }
+                }));
+            }
+
+            for method in methods {
+                methods_lowered.push(lowerstmt(
+                    arena,
+                    tyarena,
+                    method,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?);
+            }
+
+            for overload in overloads {
+                overloads_lowered.push(lowerstmt(
+                    arena,
+                    tyarena,
+                    overload,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?);
+            }
+
+            ThirStmt::Enum {
+                enumname: enumname,
+                enumtype: enumtype_lowered,
+                fields: fields_lowered,
+                methods: methods_lowered,
+                overloads: overloads_lowered,
+                ispublic: *ispublic,
+            }
+        }
         HirStmt::Overload {
             op,
             selfarg,
@@ -1426,7 +1503,6 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ispublic: *ispublic,
             }
         }
-        _ => todo!(),
     };
     let thir = arena.alloc(ThirNode::Stmt {
         stmt: loweredstmt,
@@ -3158,6 +3234,150 @@ mod tests {
                 ],
                 Vec::new(),
                 vec![None,]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test25() {
+        let tokens = lexer(
+            b"enum X: u64 { OFF = 50, ON fn greet(self*) {} operator +(self*, other: X) -> X {}}",
+        )
+        .unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let methodbody = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 45),
+            }),
+            pos: CodePlace::new(1, 45),
+        });
+        let methoddecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::FunctionDefinition {
+                name: "greet",
+                arguments: vec![(
+                    "self",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("self"),
+                            pos: CodePlace::new(1, 37),
+                        })),
+                        pos: CodePlace::new(1, 37),
+                    }),
+                )],
+                returntype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Unit,
+                    pos: CodePlace::new(1, 28),
+                }),
+                body: methodbody,
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 28),
+        });
+        let overloadbody = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 81),
+            }),
+            pos: CodePlace::new(1, 81),
+        });
+        let overloaddecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Overload {
+                op: "+",
+                selfarg: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("self"),
+                        pos: CodePlace::new(1, 58),
+                    })),
+                    pos: CodePlace::new(1, 58),
+                }),
+                othername: "other",
+                othertype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("X"),
+                    pos: CodePlace::new(1, 72),
+                }),
+                returntype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("X"),
+                    pos: CodePlace::new(1, 78),
+                }),
+                block: overloadbody,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 56),
+        });
+        let enumdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Enum {
+                enumname: "X",
+                enumtype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("u64"),
+                    pos: CodePlace::new(1, 9),
+                }),
+                fields: vec![
+                    (
+                        "OFF",
+                        Some(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Number(50),
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("u64"),
+                                pos: CodePlace::new(1, 9),
+                            }),
+                            pos: CodePlace::new(1, 21),
+                        })),
+                    ),
+                    ("ON", None),
+                ],
+                methods: vec![methoddecl],
+                overloads: vec![overloaddecl],
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![enumdecl],
+                vec![
+                    Some(enumdecl),
+                    Some(methoddecl),
+                    Some(methoddecl),
+                    Some(overloaddecl),
+                    Some(overloaddecl),
+                    Some(overloaddecl)
+                ],
+                vec![
+                    None,
+                    Some(methoddecl),
+                    Some(overloaddecl),
+                    Some(overloaddecl),
+                    Some(methodbody),
+                    Some(overloadbody),
+                ]
             )
         );
     }
