@@ -189,15 +189,15 @@ pub fn gensymtable<'a, 'src>(
                         if sym.kind == SymbolKind::Struct || sym.kind == SymbolKind::Enum {
                             let methods: &[&'a Node<'a, 'src>] = match definitions[sym.id].unwrap()
                             {
-                                Node::Stmt(Stmt::Struct { methods, .. }) => methods.as_ref(),
-                                Node::Stmt(Stmt::Enum { methods, .. }) => methods.as_ref(),
+                                Node::Stmt(Stmt::Struct { methods, .. })
+                                | Node::Stmt(Stmt::Enum { methods, .. }) => methods.as_ref(),
                                 _ => unreachable!(),
                             };
                             let overloads: &[&'a Node<'a, 'src>] = match definitions[sym.id]
                                 .unwrap()
                             {
-                                Node::Stmt(Stmt::Struct { overloads, .. }) => overloads.as_ref(),
-                                Node::Stmt(Stmt::Enum { overloads, .. }) => overloads.as_ref(),
+                                Node::Stmt(Stmt::Struct { overloads, .. })
+                                | Node::Stmt(Stmt::Enum { overloads, .. }) => overloads.as_ref(),
                                 _ => unreachable!(),
                             };
                             for method in methods {
@@ -207,10 +207,28 @@ pub fn gensymtable<'a, 'src>(
                                 };
                                 match gensym(method, definitions.len(), true, scopeid.clone()) {
                                     Some(Ok(type_method)) => {
+                                        let method_parameters = match method {
+                                            Node::Stmt(Stmt::FunctionDefinition {
+                                                arguments,
+                                                ..
+                                            }) => arguments,
+                                            _ => unreachable!(),
+                                        };
+                                        let mut symbols: Vec<Symbol> = vec![type_method];
                                         definitions.push(Some(method));
+                                        for parameter in method_parameters {
+                                            symbols.push(Symbol {
+                                                kind: SymbolKind::Parameter,
+                                                id: definitions.len(),
+                                                name: parameter.0.to_string(),
+                                                scopeid: scopeid.clone(),
+                                            });
+                                            definitions.push(Some(method));
+                                        }
+
                                         symboltable.push(Scope {
                                             scopeid: scopeid,
-                                            symbols: vec![type_method],
+                                            symbols: symbols,
                                         });
                                     }
                                     Some(Err(e)) => errs.push(e),
@@ -678,12 +696,20 @@ mod tests {
                     },
                     Scope {
                         scopeid: scopeid2.clone(),
-                        symbols: vec![Symbol {
-                            kind: SymbolKind::Function,
-                            id: 1,
-                            name: "x".to_string(),
-                            scopeid: scopeid2,
-                        }],
+                        symbols: vec![
+                            Symbol {
+                                kind: SymbolKind::Function,
+                                id: 1,
+                                name: "x".to_string(),
+                                scopeid: scopeid2.clone(),
+                            },
+                            Symbol {
+                                kind: SymbolKind::Parameter,
+                                id: 2,
+                                name: "self".to_string(),
+                                scopeid: scopeid2,
+                            }
+                        ],
                     },
                     Scope {
                         scopeid: scopeid3.clone(),
@@ -692,6 +718,10 @@ mod tests {
                 ],
                 vec![
                     Some(asts[0]),
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
+                        _ => unreachable!(),
+                    }),
                     Some(match asts[0] {
                         Node::Stmt(Stmt::Struct { methods, .. }) => methods[0],
                         _ => unreachable!(),
@@ -853,12 +883,20 @@ mod tests {
                     },
                     Scope {
                         scopeid: scopeid2.clone(),
-                        symbols: vec![Symbol {
-                            kind: SymbolKind::Function,
-                            id: 1,
-                            name: "x".to_string(),
-                            scopeid: scopeid2,
-                        }],
+                        symbols: vec![
+                            Symbol {
+                                kind: SymbolKind::Function,
+                                id: 1,
+                                name: "x".to_string(),
+                                scopeid: scopeid2.clone(),
+                            },
+                            Symbol {
+                                kind: SymbolKind::Parameter,
+                                id: 2,
+                                name: "self".to_string(),
+                                scopeid: scopeid2,
+                            }
+                        ],
                     },
                     Scope {
                         scopeid: scopeid3.clone(),
@@ -867,6 +905,10 @@ mod tests {
                 ],
                 vec![
                     Some(asts[0]),
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
+                        _ => unreachable!(),
+                    }),
                     Some(match asts[0] {
                         Node::Stmt(Stmt::Enum { methods, .. }) => methods[0],
                         _ => unreachable!(),

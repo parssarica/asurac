@@ -1228,6 +1228,94 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                 generics: generics_lowered,
             }
         }
+        HirStmt::Struct {
+            name,
+            fields,
+            methods,
+            overloads,
+            ispublic,
+            generics,
+        } => {
+            let mut fields_lowered: Vec<(&'src str, &'thir ThirType<'thir, 'src>, bool)> =
+                Vec::new();
+            let mut methods_lowered: Vec<&'thir ThirNode<'thir, 'src>> = Vec::new();
+            let mut overloads_lowered: Vec<&'thir ThirNode<'thir, 'src>> = Vec::new();
+            let mut generics_lowered: Vec<(&'src str, Vec<&'thir ThirType<'thir, 'src>>)> =
+                Vec::new();
+
+            for field in fields {
+                fields_lowered.push((
+                    field.0,
+                    lowertype(
+                        arena,
+                        tyarena,
+                        &(field.1),
+                        symtable,
+                        definitions,
+                        scopes,
+                        thirdefinitions,
+                        thirscopes,
+                    )?,
+                    field.2,
+                ));
+            }
+
+            for method in methods {
+                methods_lowered.push(lowerstmt(
+                    arena,
+                    tyarena,
+                    method,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?);
+            }
+
+            for overload in overloads {
+                overloads_lowered.push(lowerstmt(
+                    arena,
+                    tyarena,
+                    overload,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                )?);
+            }
+
+            for generic in generics {
+                generics_lowered.push((generic.0, {
+                    let mut generictys: Vec<&'thir ThirType<'thir, 'src>> = Vec::new();
+
+                    for genericty in &(generic.1) {
+                        generictys.push(lowertype(
+                            arena,
+                            tyarena,
+                            genericty,
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                        )?);
+                    }
+
+                    generictys
+                }));
+            }
+
+            ThirStmt::Struct {
+                name: name,
+                fields: fields_lowered,
+                methods: methods_lowered,
+                overloads: overloads_lowered,
+                ispublic: *ispublic,
+                generics: generics_lowered,
+            }
+        }
         HirStmt::Defer(block) => {
             let loweredblock = lowerexpr(
                 arena,
@@ -2609,6 +2697,104 @@ mod tests {
                 })],
                 Vec::new(),
                 vec![None]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test21() {
+        let tokens = lexer(b"struct X generic T: i32, u64 { a: T; fn greet(self*) {} }").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let methodbody = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 55),
+            }),
+            pos: CodePlace::new(1, 55),
+        });
+        let methoddecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::FunctionDefinition {
+                name: "greet",
+                arguments: vec![(
+                    "self",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("self"),
+                            pos: CodePlace::new(1, 47),
+                        })),
+                        pos: CodePlace::new(1, 47),
+                    }),
+                )],
+                returntype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Unit,
+                    pos: CodePlace::new(1, 38),
+                }),
+                body: methodbody,
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 38),
+        });
+        let structdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Struct {
+                name: "X",
+                fields: vec![(
+                    "a",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("T"),
+                        pos: CodePlace::new(1, 35),
+                    }),
+                    false,
+                )],
+                methods: vec![methoddecl],
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: vec![(
+                    "T",
+                    vec![
+                        &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("i32"),
+                            pos: CodePlace::new(1, 21),
+                        }),
+                        &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("u64"),
+                            pos: CodePlace::new(1, 26),
+                        }),
+                    ],
+                )],
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![structdecl],
+                vec![Some(structdecl), Some(methoddecl), Some(methoddecl)],
+                vec![None, Some(methoddecl), Some(methodbody)]
             )
         );
     }
