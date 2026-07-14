@@ -94,6 +94,9 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::AssignmentOnUnsupportedTypes { lhs, rhs } => {
                     println!("Assignment on unsupported types at line {}. Left {}, Right {}.", e.1.line, lhs, rhs);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::IncrementingDecrementingOnUnsupportedTypes(ty) => {
+                    println!("Incrementing or decrementing on unsupported types at line {}. Done on type: {}.", e.1.line, ty);
+                },
             },
         });
         std::process::exit(1);

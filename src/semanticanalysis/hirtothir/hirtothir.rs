@@ -224,6 +224,7 @@ pub enum HirToThirLoweringError {
     TypeMismatch { expected: String, found: String },
     BinaryOperationOnUnsupportedTypes { lhs: String, rhs: String },
     AssignmentOnUnsupportedTypes { lhs: String, rhs: String },
+    IncrementingDecrementingOnUnsupportedTypes(String),
 }
 
 fn is_comparison_operator(op: &str) -> bool {
@@ -902,6 +903,48 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             }
 
             (ThirExpr::Block(lowered_stmts), ty.unwrap())
+        }
+        HirExpr::IncrementPrefix(expr)
+        | HirExpr::IncrementPostfix(expr)
+        | HirExpr::DecrementPrefix(expr)
+        | HirExpr::DecrementPostfix(expr) => {
+            let lowered = lowerexpr(
+                arena,
+                tyarena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                None,
+            )?;
+
+            let lowered_ty = match lowered {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            if !lowered_ty.is_number() {
+                return Err(vec![(
+                    HirToThirLoweringError::IncrementingDecrementingOnUnsupportedTypes(format!(
+                        "{:?}",
+                        lowered_ty
+                    )),
+                    *pos,
+                )]);
+            }
+
+            (
+                match hirexpr {
+                    HirExpr::IncrementPrefix(_) => ThirExpr::IncrementPrefix(lowered),
+                    HirExpr::IncrementPostfix(_) => ThirExpr::IncrementPostfix(lowered),
+                    HirExpr::DecrementPrefix(_) => ThirExpr::DecrementPrefix(lowered),
+                    HirExpr::DecrementPostfix(_) => ThirExpr::DecrementPostfix(lowered),
+                    _ => unreachable!(),
+                },
+                *lowered_ty,
+            )
         }
         HirExpr::Return(expr) => {
             let lowered = lowerexpr(
@@ -2795,6 +2838,110 @@ mod tests {
                 vec![structdecl],
                 vec![Some(structdecl), Some(methoddecl), Some(methoddecl)],
                 vec![None, Some(methoddecl), Some(methodbody)]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test22() {
+        let tokens = lexer(b"mut x: u64 = 5; x++; ++x; x--; --x;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let varty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("u64"),
+            pos: CodePlace::new(1, 8),
+        });
+        let vardecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Mut {
+                name: "x",
+                vartype: varty,
+                value: Some(&*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Number(5),
+                    ty: varty,
+                    pos: CodePlace::new(1, 14),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    vardecl,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::IncrementPostfix(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 17)
+                            })),
+                            ty: varty,
+                            pos: CodePlace::new(1, 18)
+                        })),
+                        pos: CodePlace::new(1, 17)
+                    }),
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::IncrementPrefix(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 24)
+                            })),
+                            ty: varty,
+                            pos: CodePlace::new(1, 22)
+                        })),
+                        pos: CodePlace::new(1, 22)
+                    }),
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::DecrementPostfix(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 27)
+                            })),
+                            ty: varty,
+                            pos: CodePlace::new(1, 28)
+                        })),
+                        pos: CodePlace::new(1, 27)
+                    }),
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::DecrementPrefix(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 34)
+                            })),
+                            ty: varty,
+                            pos: CodePlace::new(1, 32)
+                        })),
+                        pos: CodePlace::new(1, 32)
+                    }),
+                ],
+                vec![Some(vardecl)],
+                vec![None]
             )
         );
     }
