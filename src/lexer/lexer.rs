@@ -320,8 +320,9 @@ fn parse_char_literal<'src>(file: &'src [u8]) -> (Result<u8, LexerError>, usize)
 pub fn lexer<'src>(file: &'src [u8]) -> Result<Vec<Token<'src>>, Vec<(LexerError, CodePlace)>> {
     let keywords = [
         "const", "struct", "fn", "if", "else", "return", "mut", "new", "local", "free", "defer",
-        "or", "default", "move", "for", "foreach", "in", "panic", "try", "yield", "while", "pub",
+        "or", "default", "move", "for", "foreach", "in", "panic", "yield", "while", "pub",
         "attempt", "match", "enum", "operator", "continue", "break", "false", "true", "generic",
+        "never",
     ];
     let operators: [&[u8]; _] = [
         b"->", b"?", b"+", b"-", b"*", b"/", b"=>", b"!", b"=", b"==", b"!=", b"&&", b"||", b"<",
@@ -908,7 +909,7 @@ mod tests {
 
     #[test]
     fn lexer_test14() {
-        let txt = b"3.14 3..14";
+        let txt = b"3.14 3..14 never";
         let tokens = lexer(txt);
 
         assert!(tokens.is_ok(), "Lexer failed for no reason.");
@@ -930,6 +931,10 @@ mod tests {
                 Token {
                     toktype: TokenType::Number(14),
                     place: CodePlace::new(1, 9)
+                },
+                Token {
+                    toktype: TokenType::Keyword("never"),
+                    place: CodePlace::new(1, 12)
                 },
             ],
         );

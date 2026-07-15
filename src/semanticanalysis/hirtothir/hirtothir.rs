@@ -190,6 +190,7 @@ pub enum ThirTypeKind<'thir, 'src> {
     },
     Optional(&'thir ThirType<'thir, 'src>),
     Unit,
+    Never,
 }
 
 #[derive(PartialEq, Debug, Clone)]
@@ -420,6 +421,10 @@ fn lowertype<'thir, 'hir, 'sym, 'symhir, 'src>(
         },
         HirType::Unit(pos) => ThirType {
             tytype: ThirTypeKind::Unit,
+            pos: *pos,
+        },
+        HirType::Never(pos) => ThirType {
+            tytype: ThirTypeKind::Never,
             pos: *pos,
         },
     }))
@@ -961,10 +966,16 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 thirscopes,
                 None,
             )?;
-            let ty = &*tyarena.alloc(ThirType {
-                tytype: ThirTypeKind::Unit,
-                pos: *pos,
-            });
+            let ty = match hirexpr {
+                HirExpr::Free(_) => &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Unit,
+                    pos: *pos,
+                }),
+                _ => &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Never,
+                    pos: *pos,
+                }),
+            };
 
             _ = expecttype!(expectedtype, ty, *pos);
 
@@ -2183,7 +2194,7 @@ mod tests {
                             pos: CodePlace::new(1, 7),
                         })),
                         ty: thirtypearena.alloc(ThirType {
-                            tytype: ThirTypeKind::Unit,
+                            tytype: ThirTypeKind::Never,
                             pos: CodePlace::new(1, 1),
                         }),
                         pos: CodePlace::new(1, 1),
@@ -2282,7 +2293,7 @@ mod tests {
                         pos: CodePlace::new(1, 23),
                     })),
                     ty: thirtypearena.alloc(ThirType {
-                        tytype: ThirTypeKind::Unit,
+                        tytype: ThirTypeKind::Never,
                         pos: CodePlace::new(1, 17),
                     }),
                     pos: CodePlace::new(1, 17),
@@ -2679,7 +2690,7 @@ mod tests {
                             pos: CodePlace::new(1, 8),
                         })),
                         ty: &*thirtypearena.alloc(ThirType {
-                            tytype: ThirTypeKind::Unit,
+                            tytype: ThirTypeKind::Never,
                             pos: CodePlace::new(1, 1),
                         }),
                         pos: CodePlace::new(1, 1),
@@ -2730,7 +2741,7 @@ mod tests {
                         pos: CodePlace::new(1, 41),
                     })),
                     ty: &*thirtypearena.alloc(ThirType {
-                        tytype: ThirTypeKind::Unit,
+                        tytype: ThirTypeKind::Never,
                         pos: CodePlace::new(1, 34),
                     }),
                     pos: CodePlace::new(1, 34),
@@ -3196,12 +3207,6 @@ mod tests {
                 pos: CodePlace::new(1, col),
             })
         };
-        let unittype_creator = |col: usize| {
-            &*thirtypearena.alloc(ThirType {
-                tytype: ThirTypeKind::Unit,
-                pos: CodePlace::new(1, col),
-            })
-        };
 
         assert_eq!(
             thir,
@@ -3214,7 +3219,10 @@ mod tests {
                                 ty: integertype_creator(7),
                                 pos: CodePlace::new(1, 7),
                             })),
-                            ty: unittype_creator(1),
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Never,
+                                pos: CodePlace::new(1, 1),
+                            }),
                             pos: CodePlace::new(1, 1),
                         })),
                         pos: CodePlace::new(1, 1),
@@ -3226,7 +3234,10 @@ mod tests {
                                 ty: integertype_creator(15),
                                 pos: CodePlace::new(1, 15),
                             })),
-                            ty: unittype_creator(10),
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Unit,
+                                pos: CodePlace::new(1, 10),
+                            }),
                             pos: CodePlace::new(1, 10),
                         })),
                         pos: CodePlace::new(1, 10),

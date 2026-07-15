@@ -183,6 +183,7 @@ pub enum HirType<'hir, 'src> {
         pos: CodePlace,
     },
     Unit(CodePlace),
+    Never(CodePlace),
 }
 
 #[derive(PartialEq, Debug, Clone)]
@@ -559,6 +560,7 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
             pos: *pos,
         },
         Type::Unit(pos) => HirType::Unit(*pos),
+        Type::Never(pos) => HirType::Never(*pos),
     };
 
     if errs.len() == 0 {
@@ -2747,6 +2749,26 @@ mod tests {
                 }),
                 pos: CodePlace::new(1, 1),
             }
+        );
+    }
+
+    #[test]
+    fn type_lowering_test4() {
+        let arena = Arena::new();
+        let lowered = lower_type(
+            &arena,
+            &Type::Never(CodePlace::new(1, 1)),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            None,
+            0,
+        );
+        assert_eq!(
+            lowered.unwrap(),
+            HirType::Never(CodePlace::new(1, 1))
         );
     }
 

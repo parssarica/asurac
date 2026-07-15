@@ -306,6 +306,7 @@ pub enum Type<'a, 'src> {
         pos: CodePlace,
     },
     Unit(CodePlace),
+    Never(CodePlace),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -589,6 +590,9 @@ fn parse_type<'a, 'src>(
     let mut tokprog = 1;
     let name: Option<&'src str> = match tokens[0].toktype {
         TokenType::Ident(s) => Some(s),
+        TokenType::Keyword(s) if s == "never" => {
+            return Ok((Type::Never(tokens[0].place), 1));
+        }
         TokenType::LeftParenthesis => {
             let mut types: Vec<Box<Type<'a, 'src>>> = Vec::new();
             while *gettok!(tokens, tokprog) != TokenType::RightParenthesis {
@@ -4056,6 +4060,31 @@ mod tests {
     }
 
     #[test]
+    fn parse_function_test11() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"fn fnc() -> never {}").unwrap();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            vec![arena.alloc(Node::Stmt(Stmt::FunctionDefinition {
+                name: "fnc",
+                arguments: Vec::new(),
+                returntype: Some(Type::Never(CodePlace::new(1, 13))),
+                body: arena.alloc(Node::Expr(Expr::Block {
+                    expr: Vec::new(),
+                    pos: CodePlace::new(1, 20),
+                })),
+                ispublic: false,
+                generics: Vec::new(),
+                pos: CodePlace::new(1, 1),
+            }))],
+        );
+    }
+
+    #[test]
     fn parse_while_test1() {
         let arena = Arena::new();
 
@@ -5064,6 +5093,20 @@ mod tests {
                 }),
                 pos: CodePlace::new(1, 1)
             }
+        );
+    }
+
+    #[test]
+    fn parse_type_test13() {
+        let tokens = lexer(b"never").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Never(CodePlace::new(1, 1))
         );
     }
 
