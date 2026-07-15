@@ -256,8 +256,8 @@ pub fn gensymtable<'a, 'src>(
                                         };
                                         symboltable.push(Scope {
                                             scopeid: scopeid.clone(),
-                                            symbols: vec![
-                                                Symbol {
+                                            symbols: {
+                                                let mut overloadsymbols = vec![Symbol {
                                                     kind: SymbolKind::Parameter,
                                                     id: {
                                                         definitions.push(Some(overload));
@@ -265,23 +265,30 @@ pub fn gensymtable<'a, 'src>(
                                                     },
                                                     name: "self".to_string(),
                                                     scopeid: scopeid.clone(),
-                                                },
-                                                Symbol {
-                                                    kind: SymbolKind::Parameter,
-                                                    id: {
-                                                        definitions.push(Some(overload));
-                                                        definitions.len() - 1
-                                                    },
-                                                    name: match overload {
-                                                        Node::Stmt(Stmt::Overload {
-                                                            othername,
-                                                            ..
-                                                        }) => othername.to_string(),
-                                                        _ => unreachable!(),
-                                                    },
-                                                    scopeid: scopeid.clone(),
-                                                },
-                                            ],
+                                                }];
+
+                                                let param2name = match overload {
+                                                    Node::Stmt(Stmt::Overload {
+                                                        other: Some(other),
+                                                        ..
+                                                    }) => Some(other.0.to_string()),
+                                                    _ => None,
+                                                };
+
+                                                if let Some(n) = param2name {
+                                                    overloadsymbols.push(Symbol {
+                                                        kind: SymbolKind::Parameter,
+                                                        id: {
+                                                            definitions.push(Some(overload));
+                                                            definitions.len() - 1
+                                                        },
+                                                        name: n.to_string(),
+                                                        scopeid: scopeid.clone(),
+                                                    });
+                                                }
+
+                                                overloadsymbols
+                                            },
                                         });
                                         scopes.push(Some(overload));
                                     }
@@ -1085,6 +1092,98 @@ mod tests {
                         Node::Stmt(Stmt::Foreach { body, .. }) => Some(body),
                         _ => unreachable!(),
                     },
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn gensymtable_test12() {
+        let arena = Arena::new();
+        let tokens = lexer(b"enum X: i32 { operator ++(self*) -> X {} }").unwrap();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts);
+        let scopeid1 = ScopeId {
+            scopenum: 0,
+            isglobal: true,
+        };
+        let scopeid2 = ScopeId {
+            scopenum: 1,
+            isglobal: false,
+        };
+        let scopeid3 = ScopeId {
+            scopenum: 2,
+            isglobal: false,
+        };
+        let scopeid4 = ScopeId {
+            scopenum: 3,
+            isglobal: false,
+        };
+
+        assert_eq!(
+            symtable.unwrap(),
+            (
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Enum,
+                            id: 0,
+                            name: "X".to_string(),
+                            scopeid: scopeid1,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Overload,
+                            id: 1,
+                            name: "operator++".to_string(),
+                            scopeid: scopeid2,
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: vec![Symbol {
+                            kind: SymbolKind::Parameter,
+                            id: 2,
+                            name: "self".to_string(),
+                            scopeid: scopeid3.clone(),
+                        },],
+                    },
+                    Scope {
+                        scopeid: scopeid4.clone(),
+                        symbols: Vec::new(),
+                    }
+                ],
+                vec![
+                    Some(asts[0]),
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                ],
+                vec![
+                    None,
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => Some(overloads[0]),
+                        _ => unreachable!(),
+                    },
+                    match asts[0] {
+                        Node::Stmt(Stmt::Enum { overloads, .. }) => match overloads[0] {
+                            Node::Stmt(Stmt::Overload { block, .. }) => Some(block),
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }
                 ]
             )
         );

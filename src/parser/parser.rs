@@ -123,8 +123,7 @@ pub enum Stmt<'a, 'src> {
     Overload {
         op: &'src str,
         selfarg: Type<'a, 'src>,
-        othername: &'src str,
-        othertype: Type<'a, 'src>,
+        other: Option<(&'src str, Type<'a, 'src>)>,
         returntype: Type<'a, 'src>,
         block: &'a Node<'a, 'src>,
         ispublic: bool,
@@ -1439,6 +1438,7 @@ fn parse_overload<'a, 'src>(
             None
         }
     };
+    let mut other: Option<(&'src str, Type<'a, 'src>)> = None;
 
     match *gettok!(tokens, 1) {
         TokenType::LeftParenthesis => (),
@@ -1455,35 +1455,40 @@ fn parse_overload<'a, 'src>(
     tokprog += 2;
 
     match *gettok!(tokens, tokprog) {
-        TokenType::Comma => (),
-        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
-    }
+        TokenType::Comma => 'other_parsing: {
+            let othername = match *gettok!(tokens, tokprog + 1) {
+                TokenType::Ident(s) => s,
+                _ => {
+                    errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
+                    break 'other_parsing;
+                }
+            };
 
-    let othername = match *gettok!(tokens, tokprog + 1) {
-        TokenType::Ident(s) => Some(s),
-        _ => {
-            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
-            None
+            match *gettok!(tokens, tokprog + 2) {
+                TokenType::Colon => (),
+                _ => {
+                    errs.push((ParserError::UnexpectedToken, tokens[tokprog + 2].place));
+                }
+            }
+
+            let othertype = parse_type(arena, gettokrange!(tokens, tokprog + 3..));
+            let othertokprog = if othertype.is_err() {
+                errs.extend(othertype.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &[TokenType::RightParenthesis])
+            } else {
+                othertype.as_ref().unwrap().1
+            };
+            let Ok(othertype_unwrapped) = othertype else {
+                break 'other_parsing;
+            };
+            tokprog += othertokprog + 3;
+            other = Some((othername, othertype_unwrapped.0));
+
+            match *gettok!(tokens, tokprog) {
+                TokenType::RightParenthesis => (),
+                _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog - 1].place)),
+            }
         }
-    };
-
-    match *gettok!(tokens, tokprog + 2) {
-        TokenType::Colon => (),
-        _ => {
-            errs.push((ParserError::UnexpectedToken, tokens[tokprog + 2].place));
-        }
-    }
-
-    let othertype = parse_type(arena, gettokrange!(tokens, tokprog + 3..));
-    let othertokprog = if othertype.is_err() {
-        errs.extend(othertype.as_ref().unwrap_err().iter().copied());
-        skip_next(tokens, &[TokenType::RightParenthesis])
-    } else {
-        othertype.as_ref().unwrap().1
-    };
-    tokprog += othertokprog + 3;
-
-    match *gettok!(tokens, tokprog) {
         TokenType::RightParenthesis => (),
         _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
     }
@@ -1522,8 +1527,7 @@ fn parse_overload<'a, 'src>(
         arena.alloc(Node::Stmt(Stmt::Overload {
             op: op.unwrap(),
             selfarg: selfarg.unwrap().0,
-            othername: othername.unwrap(),
-            othertype: othertype.unwrap().0,
+            other: other,
             returntype: returntype.unwrap().0,
             block: block.unwrap().0,
             ispublic: ispublic,
@@ -4721,7 +4725,7 @@ mod tests {
     fn parse_struct_test5() {
         let arena = Arena::new();
 
-        let tokens = lexer(b"struct X {pub operator +(self, other: X) -> X {return X;}}").unwrap();
+        let tokens = lexer(b"struct X {pub operator +(self, other: X) -> X {return X;} pub operator --(self) -> X {return X;}}").unwrap();
 
         let output = parse_stmt(&arena, &tokens);
 
@@ -4731,37 +4735,68 @@ mod tests {
                 name: "X",
                 fields: Vec::new(),
                 methods: Vec::new(),
-                overloads: vec![arena.alloc(Node::Stmt(Stmt::Overload {
-                    op: "+",
-                    selfarg: Type::Normal {
-                        name: "self",
-                        pos: CodePlace::new(1, 26)
-                    },
-                    othername: "other",
-                    othertype: Type::Normal {
-                        name: "X",
-                        pos: CodePlace::new(1, 39)
-                    },
-                    returntype: Type::Normal {
-                        name: "X",
-                        pos: CodePlace::new(1, 45)
-                    },
-                    block: arena.alloc(Node::Expr(Expr::Block {
-                        expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
-                            stmt: arena.alloc(Node::Expr(Expr::Return {
-                                expr: arena.alloc(Node::Expr(Expr::Ident {
-                                    expr: "X",
-                                    pos: CodePlace::new(1, 55)
+                overloads: vec![
+                    arena.alloc(Node::Stmt(Stmt::Overload {
+                        op: "+",
+                        selfarg: Type::Normal {
+                            name: "self",
+                            pos: CodePlace::new(1, 26)
+                        },
+                        other: Some((
+                            "other",
+                            Type::Normal {
+                                name: "X",
+                                pos: CodePlace::new(1, 39)
+                            }
+                        )),
+                        returntype: Type::Normal {
+                            name: "X",
+                            pos: CodePlace::new(1, 45)
+                        },
+                        block: arena.alloc(Node::Expr(Expr::Block {
+                            expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                                stmt: arena.alloc(Node::Expr(Expr::Return {
+                                    expr: arena.alloc(Node::Expr(Expr::Ident {
+                                        expr: "X",
+                                        pos: CodePlace::new(1, 55)
+                                    })),
+                                    pos: CodePlace::new(1, 48)
                                 })),
                                 pos: CodePlace::new(1, 48)
-                            })),
+                            }))],
                             pos: CodePlace::new(1, 48)
-                        }))],
-                        pos: CodePlace::new(1, 48)
+                        })),
+                        ispublic: true,
+                        pos: CodePlace::new(1, 24),
                     })),
-                    ispublic: true,
-                    pos: CodePlace::new(1, 24),
-                }))],
+                    arena.alloc(Node::Stmt(Stmt::Overload {
+                        op: "--",
+                        selfarg: Type::Normal {
+                            name: "self",
+                            pos: CodePlace::new(1, 75)
+                        },
+                        other: None,
+                        returntype: Type::Normal {
+                            name: "X",
+                            pos: CodePlace::new(1, 84)
+                        },
+                        block: arena.alloc(Node::Expr(Expr::Block {
+                            expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
+                                stmt: arena.alloc(Node::Expr(Expr::Return {
+                                    expr: arena.alloc(Node::Expr(Expr::Ident {
+                                        expr: "X",
+                                        pos: CodePlace::new(1, 94)
+                                    })),
+                                    pos: CodePlace::new(1, 87)
+                                })),
+                                pos: CodePlace::new(1, 87)
+                            }))],
+                            pos: CodePlace::new(1, 87)
+                        })),
+                        ispublic: true,
+                        pos: CodePlace::new(1, 72),
+                    }))
+                ],
                 ispublic: false,
                 generics: Vec::new(),
                 pos: CodePlace::new(1, 1),
@@ -6497,11 +6532,13 @@ mod tests {
                         name: "self",
                         pos: CodePlace::new(1, 36)
                     },
-                    othername: "other",
-                    othertype: Type::Normal {
-                        name: "State",
-                        pos: CodePlace::new(1, 49)
-                    },
+                    other: Some((
+                        "other",
+                        Type::Normal {
+                            name: "State",
+                            pos: CodePlace::new(1, 49)
+                        }
+                    )),
                     returntype: Type::Normal {
                         name: "State",
                         pos: CodePlace::new(1, 59)

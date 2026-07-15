@@ -64,8 +64,7 @@ pub enum HirStmt<'hir, 'src> {
     Overload {
         op: &'src str,
         selfarg: HirType<'hir, 'src>,
-        othername: &'src str,
-        othertype: HirType<'hir, 'src>,
+        other: Option<(&'src str, HirType<'hir, 'src>)>,
         returntype: HirType<'hir, 'src>,
         block: &'hir HirNode<'hir, 'src>,
         ispublic: bool,
@@ -2474,8 +2473,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
         Node::Stmt(Stmt::Overload {
             op,
             selfarg,
-            othername,
-            othertype,
+            other,
             returntype,
             block,
             ispublic,
@@ -2500,24 +2498,18 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         pos: *pos,
                     }
                 }),
-                othername: othername,
-                othertype: lower_type(
-                    arena,
-                    othertype,
-                    symtable,
-                    definitions,
-                    scopes,
-                    hirdefinitions,
-                    hirscopes,
-                    lowercontinueto,
-                    level,
-                ).inspect_err(|e| errs.extend(e))
-                .unwrap_or_else(|_| {
-                    HirType::Normal {
-                        name: "",
-                        pos: *pos,
+                other: {
+                    if let Some(o) = other {
+                        Some((o.0, lower_type(arena, &o.1, symtable, definitions, scopes, hirdefinitions, hirscopes, lowercontinueto, level).inspect_err(|e| errs.extend(e)).unwrap_or_else(|_| {
+                            HirType::Normal {
+                                name: "",
+                                pos: *pos,
+                            } 
+                        })))
+                    } else {
+                        None
                     }
-                }),
+                },
                 returntype: lower_type(
                     arena,
                     returntype,
@@ -3288,11 +3280,10 @@ mod tests {
                     }),
                     pos: CodePlace::new(1, 23),
                 },
-                othername: "other",
-                othertype: HirType::Normal {
+                other: Some(("other", HirType::Normal {
                     name: "X",
                     pos: CodePlace::new(1, 37),
-                },
+                })),
                 returntype: HirType::Normal {
                     name: "X",
                     pos: CodePlace::new(1, 43),

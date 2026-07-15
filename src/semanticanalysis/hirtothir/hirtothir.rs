@@ -83,8 +83,7 @@ pub enum ThirStmt<'thir, 'src> {
     Overload {
         op: &'src str,
         selfarg: &'thir ThirType<'thir, 'src>,
-        othername: &'src str,
-        othertype: &'thir ThirType<'thir, 'src>,
+        other: Option<(&'src str, &'thir ThirType<'thir, 'src>)>,
         returntype: &'thir ThirType<'thir, 'src>,
         block: &'thir ThirNode<'thir, 'src>,
         ispublic: bool,
@@ -1456,8 +1455,7 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
         HirStmt::Overload {
             op,
             selfarg,
-            othername,
-            othertype,
+            other,
             returntype,
             block,
             ispublic,
@@ -1472,16 +1470,24 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                 thirdefinitions,
                 thirscopes,
             )?;
-            let othertype_lowered = lowertype(
-                arena,
-                tyarena,
-                othertype,
-                symtable,
-                definitions,
-                scopes,
-                thirdefinitions,
-                thirscopes,
-            )?;
+            let other_lowered = {
+                if let Some(o) = other {
+                    let othertype_lowered = lowertype(
+                        arena,
+                        tyarena,
+                        &o.1,
+                        symtable,
+                        definitions,
+                        scopes,
+                        thirdefinitions,
+                        thirscopes,
+                    )?;
+
+                    Some((o.0, othertype_lowered))
+                } else {
+                    None
+                }
+            };
             let returntype_lowered = lowertype(
                 arena,
                 tyarena,
@@ -1507,8 +1513,7 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
             ThirStmt::Overload {
                 op: op,
                 selfarg: selfarg_lowered,
-                othername: othername,
-                othertype: othertype_lowered,
+                other: other_lowered,
                 returntype: returntype_lowered,
                 block: block_lowered,
                 ispublic: *ispublic,
@@ -3129,11 +3134,13 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 23),
                 }),
-                othername: "other",
-                othertype: &*thirtypearena.alloc(ThirType {
-                    tytype: ThirTypeKind::Normal("X"),
-                    pos: CodePlace::new(1, 37),
-                }),
+                other: Some((
+                    "other",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("X"),
+                        pos: CodePlace::new(1, 37),
+                    }),
+                )),
                 returntype: &*thirtypearena.alloc(ThirType {
                     tytype: ThirTypeKind::Normal("X"),
                     pos: CodePlace::new(1, 43),
@@ -3327,11 +3334,13 @@ mod tests {
                     })),
                     pos: CodePlace::new(1, 58),
                 }),
-                othername: "other",
-                othertype: &*thirtypearena.alloc(ThirType {
-                    tytype: ThirTypeKind::Normal("X"),
-                    pos: CodePlace::new(1, 72),
-                }),
+                other: Some((
+                    "other",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("X"),
+                        pos: CodePlace::new(1, 72),
+                    }),
+                )),
                 returntype: &*thirtypearena.alloc(ThirType {
                     tytype: ThirTypeKind::Normal("X"),
                     pos: CodePlace::new(1, 78),
