@@ -977,6 +977,52 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             (ThirExpr::Block(lowered_stmts), ty.unwrap())
         }
+        HirExpr::New { islocal, ty } => {
+            let loweredty = match ty {
+                Either::Left(s) => Either::Left(lowertype(
+                    arena,
+                    tyarena,
+                    s,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                )?),
+                Either::Right(s) => Either::Right(lowerexpr(
+                    arena,
+                    tyarena,
+                    s,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                    None,
+                )?),
+            };
+            let ty_lowered = match loweredty {
+                Either::Left(s) => s,
+                Either::Right(ThirNode::Expr { ty, .. }) => ty,
+                _ => unreachable!(),
+            };
+            let allocatedty = &*tyarena.alloc(ThirType {
+                tytype: ThirTypeKind::Pointer(ty_lowered),
+                pos: *pos,
+            });
+
+            let final_ty = expecttype!(expectedtype, allocatedty, *pos);
+
+            (
+                ThirExpr::New {
+                    islocal: *islocal,
+                    ty: loweredty,
+                },
+                final_ty,
+            )
+        }
         HirExpr::StructObj { structobj, fields } => {
             let structobj_resolved = {
                 let def = thirdefinitions[*structobj];
@@ -3794,6 +3840,103 @@ mod tests {
                         pos: CodePlace::new(1, 1),
                     }),
                     structdecl,
+                ],
+                vec![Some(structdecl),],
+                vec![None,]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test27() {
+        let tokens = lexer(b"struct X {} new X; local new X {};").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let structdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Struct {
+                name: "X",
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    structdecl,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::New {
+                                islocal: false,
+                                ty: Either::Left(&*thirtypearena.alloc(ThirType {
+                                    tytype: ThirTypeKind::Normal("X"),
+                                    pos: CodePlace::new(1, 17),
+                                })),
+                            },
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                                    tytype: ThirTypeKind::Normal("X"),
+                                    pos: CodePlace::new(1, 17),
+                                })),
+                                pos: CodePlace::new(1, 13),
+                            }),
+                            pos: CodePlace::new(1, 13),
+                        })),
+                        pos: CodePlace::new(1, 13),
+                    }),
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::New {
+                                islocal: true,
+                                ty: Either::Right(&*thirarena.alloc(ThirNode::Expr {
+                                    expr: ThirExpr::StructObj {
+                                        structobj: 0,
+                                        fields: Vec::new(),
+                                    },
+                                    ty: &*thirtypearena.alloc(ThirType {
+                                        tytype: ThirTypeKind::Normal("X"),
+                                        pos: CodePlace::new(1, 1),
+                                    }),
+                                    pos: CodePlace::new(1, 32),
+                                })),
+                            },
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                                    tytype: ThirTypeKind::Normal("X"),
+                                    pos: CodePlace::new(1, 1),
+                                })),
+                                pos: CodePlace::new(1, 20),
+                            }),
+                            pos: CodePlace::new(1, 20),
+                        })),
+                        pos: CodePlace::new(1, 20),
+                    })
                 ],
                 vec![Some(structdecl),],
                 vec![None,]
