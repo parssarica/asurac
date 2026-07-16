@@ -78,7 +78,7 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
     }
 
     pub fn coerces_with(&self, other: &Self) -> bool {
-        (self == other)
+        (self.tytype == other.tytype)
             || (self.is_number() && other.is_number())
             || (other.is_slice() && self.is_array())
             || (other.is_slice() && self.is_string() && (other.is_slice_type("u8")))

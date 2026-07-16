@@ -583,7 +583,7 @@ fn findsym<'symhir, 'sym, 'ast, 'hir, 'src>(
             .symbols
             .iter()
             .filter(|&x| &x.name == varname)
-            .filter(|&x| x.kind == SymbolKind::Parameter || hirdefinitions[x.id].is_some())
+            .filter(|&x| !(x.kind == SymbolKind::Const || x.kind == SymbolKind::Mut) || hirdefinitions[x.id].is_some())
             .last();
         if symbol.is_some() {
             break;

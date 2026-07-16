@@ -1610,7 +1610,7 @@ fn parse_struct<'a, 'src>(
             _ => {
                 return Err(vec![(
                     ParserError::UnexpectedToken,
-                    tokens[tokprog + 3].place,
+                    tokens[tokprog + 2].place,
                 )])
             }
         }

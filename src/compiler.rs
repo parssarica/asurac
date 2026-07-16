@@ -11,7 +11,7 @@ pub enum CompileError<'src> {
     Parser((ParserError, CodePlace)),
     SymbolTable((SymbolTableError, CodePlace)),
     AstToHirLowering((AstToHirLoweringError<'src>, CodePlace)),
-    HirToThirLowering((HirToThirLoweringError, CodePlace)),
+    HirToThirLowering((HirToThirLoweringError<'src>, CodePlace)),
 }
 
 pub fn compile<'src>(file: &'src [u8]) -> Result<(), Vec<CompileError<'src>>> {

@@ -97,6 +97,9 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::IncrementingDecrementingOnUnsupportedTypes(ty) => {
                     println!("Incrementing or decrementing on unsupported types at line {}. Done on type: {}.", e.1.line, ty);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NotExistingFieldInitialization { structname, field } => {
+                    println!("Not existing field initialization at line {}. Not existing field: {}. When initalizing struct: {}", e.1.line, field, structname);
+                },
             },
         });
         std::process::exit(1);
