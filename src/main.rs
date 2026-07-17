@@ -100,6 +100,12 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NotExistingFieldInitialization { structname, field } => {
                     println!("Not existing field initialization at line {}. Not existing field: {}. When initalizing struct: {}", e.1.line, field, structname);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::InvalidNumberOfArguments { expected, found } => {
+                    println!("Invalid number of arguments at line {}. Expected fields: {}. Found: {}", e.1.line, expected, found);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::CallOfNoncallableType(ty) => {
+                    println!("Call of noncallable type at line {}. Called type: {}", e.1.line, ty);
+                },
             },
         });
         std::process::exit(1);
