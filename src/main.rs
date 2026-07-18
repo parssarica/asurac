@@ -106,6 +106,15 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::CallOfNoncallableType(ty) => {
                     println!("Call of noncallable type at line {}. Called type: {}", e.1.line, ty);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::UseOfStructAsValue(name) => {
+                    println!("Use of struct as value at line {}. Name of type: {}", e.1.line, name);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::UseOfEnumAsValue(name) => {
+                    println!("Use of enum as value at line {}. Name of type: {}", e.1.line, name);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::UseOfStatementAsValue => {
+                    println!("Use of statement as value at line {}.", e.1.line);
+                },
             },
         });
         std::process::exit(1);

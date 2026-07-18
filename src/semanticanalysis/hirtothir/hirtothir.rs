@@ -252,6 +252,9 @@ pub enum HirToThirLoweringError<'src> {
         found: usize,
     },
     CallOfNoncallableType(String),
+    UseOfStructAsValue(String),
+    UseOfEnumAsValue(String),
+    UseOfStatementAsValue,
 }
 
 fn convert_to_type<'thir, 'src>(
@@ -621,12 +624,61 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
         HirExpr::Variable(n) => {
             let ty = expecttype!(
                 expectedtype,
-                match thirdefinitions[*n] {
-                    Some(ThirNode::Stmt {
-                        stmt: ThirStmt::Const { vartype, .. } | ThirStmt::Mut { vartype, .. },
-                        ..
-                    }) => vartype,
-                    _ => unreachable!(),
+                {
+                    let node = match thirdefinitions[*n] {
+                        Some(n) => n,
+                        _ => {
+                            let lowered = lowerstmt(
+                                arena,
+                                tyarena,
+                                definitions[*n].unwrap(),
+                                symtable,
+                                definitions,
+                                scopes,
+                                thirdefinitions,
+                                thirscopes,
+                                alreadylowered,
+                            )?;
+
+                            alreadylowered.push((definitions[*n].unwrap(), lowered));
+
+                            lowered
+                        }
+                    };
+
+                    match node {
+                        ThirNode::Stmt {
+                            stmt: ThirStmt::Const { vartype, .. } | ThirStmt::Mut { vartype, .. },
+                            ..
+                        } => vartype,
+                        ThirNode::Stmt {
+                            stmt:
+                                ThirStmt::FunctionDefinition {
+                                    arguments,
+                                    returntype,
+                                    ..
+                                },
+                            pos: position,
+                        } => &*tyarena.alloc(ThirType {
+                            tytype: ThirTypeKind::FunctionPointer {
+                                returntype: returntype,
+                                parameters: arguments.iter().map(|x| x.1).collect(),
+                            },
+                            pos: *position,
+                        }),
+                        ThirNode::Stmt {
+                            stmt: ThirStmt::Struct { name, .. },
+                            pos: position,
+                        } => {
+                            return Err(vec![(
+                                HirToThirLoweringError::UseOfStructAsValue(name.to_string()),
+                                *position,
+                            )])
+                        }
+                        _ => {
+                            return Err(vec![(HirToThirLoweringError::UseOfStatementAsValue, *pos)])
+                        }
+                    }
                 },
                 *pos
             );
@@ -4275,7 +4327,15 @@ mod tests {
         .unwrap();
         let returntype = &*thirtypearena.alloc(ThirType {
             tytype: ThirTypeKind::Normal("i32"),
-            pos: CodePlace::new(1, 22),
+            pos: CodePlace::new(1, 23),
+        });
+        let body = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 28),
+            }),
+            pos: CodePlace::new(1, 28),
         });
         let fncdecl = &*thirarena.alloc(ThirNode::Stmt {
             stmt: ThirStmt::FunctionDefinition {
@@ -4288,14 +4348,7 @@ mod tests {
                     }),
                 )],
                 returntype: returntype,
-                body: &*thirarena.alloc(ThirNode::Expr {
-                    expr: ThirExpr::Block(Vec::new()),
-                    ty: &*thirtypearena.alloc(ThirType {
-                        tytype: ThirTypeKind::Unit,
-                        pos: CodePlace::new(1, 26),
-                    }),
-                    pos: CodePlace::new(1, 26),
-                }),
+                body: body,
                 ispublic: false,
                 generics: Vec::new(),
             },
@@ -4306,14 +4359,25 @@ mod tests {
             thir,
             (
                 vec![
-                    fncdecl,
                     &*thirarena.alloc(ThirNode::Stmt {
                         stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
                             expr: ThirExpr::Call {
                                 func: &*thirarena.alloc(ThirNode::Expr {
                                     expr: ThirExpr::Variable(0),
-                                    ty: returntype,
-                                    pos: CodePlace::new(1, 20),
+                                    ty: &*thirtypearena.alloc(ThirType {
+                                        tytype: ThirTypeKind::FunctionPointer {
+                                            returntype: &*thirtypearena.alloc(ThirType {
+                                                tytype: ThirTypeKind::Normal("i32"),
+                                                pos: CodePlace::new(1, 23),
+                                            }),
+                                            parameters: vec![&*thirtypearena.alloc(ThirType {
+                                                tytype: ThirTypeKind::Normal("i32"),
+                                                pos: CodePlace::new(1, 15),
+                                            })],
+                                        },
+                                        pos: CodePlace::new(1, 7),
+                                    }),
+                                    pos: CodePlace::new(1, 1),
                                 }),
                                 args: vec![&*thirarena.alloc(ThirNode::Expr {
                                     expr: ThirExpr::Number(5),
@@ -4325,13 +4389,14 @@ mod tests {
                                 })],
                             },
                             ty: returntype,
-                            pos: CodePlace::new(1, 20),
+                            pos: CodePlace::new(1, 2),
                         })),
-                        pos: CodePlace::new(1, 20),
-                    })
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    fncdecl,
                 ],
-                vec![Some(fncdecl),],
-                vec![None,]
+                vec![Some(fncdecl), Some(fncdecl)],
+                vec![None, Some(fncdecl), Some(body)]
             )
         );
     }
