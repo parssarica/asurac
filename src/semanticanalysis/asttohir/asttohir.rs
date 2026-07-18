@@ -65,7 +65,7 @@ pub enum HirStmt<'hir, 'src> {
         op: &'src str,
         selfarg: HirType<'hir, 'src>,
         other: Option<(&'src str, HirType<'hir, 'src>)>,
-        returntype: HirType<'hir, 'src>,
+        returntype: Option<HirType<'hir, 'src>>,
         block: &'hir HirNode<'hir, 'src>,
         ispublic: bool,
     },
@@ -2558,23 +2558,26 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                         None
                     }
                 },
-                returntype: lower_type(
-                    arena,
-                    returntype,
-                    symtable,
-                    definitions,
-                    scopes,
-                    hirdefinitions,
-                    hirscopes,
-                    lowercontinueto,
-                    level,
-                ).inspect_err(|e| errs.extend(e))
-                .unwrap_or_else(|_| {
-                    HirType::Normal {
-                        name: "",
-                        pos: *pos,
-                    }
-                }),
+                returntype: match returntype {
+                    Some(r) => Some(lower_type(
+                        arena,
+                        r,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        lowercontinueto,
+                        level,
+                    ).inspect_err(|e| errs.extend(e))
+                    .unwrap_or_else(|_| {
+                        HirType::Normal {
+                            name: "",
+                            pos: *pos,
+                        }
+                    })),
+                    None => None,
+                },
                 block: lowertohir(
                     arena,
                     block,
@@ -3372,10 +3375,10 @@ mod tests {
                     name: "X",
                     pos: CodePlace::new(1, 37),
                 })),
-                returntype: HirType::Normal {
+                returntype: Some(HirType::Normal {
                     name: "X",
                     pos: CodePlace::new(1, 43),
-                },
+                }),
                 block: overloadbody,
                 ispublic: false,
             },

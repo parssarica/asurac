@@ -2092,17 +2092,23 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                         None
                     }
                 };
-                let returntype_lowered = lowertype(
-                    arena,
-                    tyarena,
-                    returntype,
-                    symtable,
-                    definitions,
-                    scopes,
-                    thirdefinitions,
-                    thirscopes,
-                    alreadylowered,
-                )?;
+                let returntype_lowered = match returntype {
+                    Some(r) => lowertype(
+                        arena,
+                        tyarena,
+                        r,
+                        symtable,
+                        definitions,
+                        scopes,
+                        thirdefinitions,
+                        thirscopes,
+                        alreadylowered,
+                    )?,
+                    None => &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Unit,
+                        pos: *pos,
+                    }),
+                };
                 let block_lowered = lowerexpr(
                     arena,
                     tyarena,
@@ -4397,6 +4403,90 @@ mod tests {
                 ],
                 vec![Some(fncdecl), Some(fncdecl)],
                 vec![None, Some(fncdecl), Some(body)]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test29() {
+        let tokens = lexer(b"enum X: u64 { operator +(self*) {}}").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let overloadbody = &*thirarena.alloc(ThirNode::Expr {
+            expr: ThirExpr::Block(Vec::new()),
+            ty: &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, 34),
+            }),
+            pos: CodePlace::new(1, 34),
+        });
+        let overloaddecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Overload {
+                op: "+",
+                selfarg: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Pointer(&*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("self"),
+                        pos: CodePlace::new(1, 26),
+                    })),
+                    pos: CodePlace::new(1, 26),
+                }),
+                other: None,
+                returntype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Unit,
+                    pos: CodePlace::new(1, 24),
+                }),
+                block: overloadbody,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 24),
+        });
+        let enumdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Enum {
+                enumname: "X",
+                enumtype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("u64"),
+                    pos: CodePlace::new(1, 9),
+                }),
+                fields: Vec::new(),
+                methods: Vec::new(),
+                overloads: vec![overloaddecl],
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![enumdecl],
+                vec![Some(enumdecl), Some(overloaddecl), Some(overloaddecl),],
+                vec![
+                    None,
+                    Some(overloaddecl),
+                    Some(overloaddecl),
+                    Some(overloadbody),
+                ]
             )
         );
     }

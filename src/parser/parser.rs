@@ -124,7 +124,7 @@ pub enum Stmt<'a, 'src> {
         op: &'src str,
         selfarg: Type<'a, 'src>,
         other: Option<(&'src str, Type<'a, 'src>)>,
-        returntype: Type<'a, 'src>,
+        returntype: Option<Type<'a, 'src>>,
         block: &'a Node<'a, 'src>,
         ispublic: bool,
         pos: CodePlace,
@@ -1561,26 +1561,32 @@ fn parse_overload<'a, 'src>(
         _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
     }
 
-    match *gettok!(tokens, tokprog + 1) {
-        TokenType::Arrow => (),
+    tokprog += 1;
+
+    let returntype: Option<Type<'a, 'src>> = match *gettok!(tokens, tokprog) {
+        TokenType::Arrow => {
+            let returntype = parse_type(arena, gettokrange!(tokens, tokprog + 1..));
+            let rtytokprog = if returntype.is_err() {
+                errs.extend(returntype.as_ref().unwrap_err().iter().copied());
+                skip_next(tokens, &[TokenType::LeftCurlyBracket])
+            } else {
+                returntype.as_ref().unwrap().1
+            };
+            tokprog += rtytokprog + 1;
+
+            match *gettok!(tokens, tokprog) {
+                TokenType::LeftCurlyBracket => (),
+                _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
+            }
+
+            returntype.map(|x| x.0).ok()
+        }
+        TokenType::LeftCurlyBracket => None,
         _ => {
             errs.push((ParserError::UnexpectedToken, tokens[tokprog + 1].place));
+            None
         }
-    }
-
-    let returntype = parse_type(arena, gettokrange!(tokens, tokprog + 2..));
-    let rtytokprog = if returntype.is_err() {
-        errs.extend(returntype.as_ref().unwrap_err().iter().copied());
-        skip_next(tokens, &[TokenType::LeftCurlyBracket])
-    } else {
-        returntype.as_ref().unwrap().1
     };
-    tokprog += rtytokprog + 2;
-
-    match *gettok!(tokens, tokprog) {
-        TokenType::LeftCurlyBracket => (),
-        _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
-    }
 
     let block = parse_expr(arena, gettokrange!(tokens, tokprog..), 0);
     let blocktokprog = if block.is_err() {
@@ -1596,7 +1602,7 @@ fn parse_overload<'a, 'src>(
             op: op.unwrap(),
             selfarg: selfarg.unwrap().0,
             other: other,
-            returntype: returntype.unwrap().0,
+            returntype: returntype,
             block: block.unwrap().0,
             ispublic: ispublic,
             pos: tokens[0].place,
@@ -4817,10 +4823,10 @@ mod tests {
                                 pos: CodePlace::new(1, 39)
                             }
                         )),
-                        returntype: Type::Normal {
+                        returntype: Some(Type::Normal {
                             name: "X",
                             pos: CodePlace::new(1, 45)
-                        },
+                        }),
                         block: arena.alloc(Node::Expr(Expr::Block {
                             expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
                                 stmt: arena.alloc(Node::Expr(Expr::Return {
@@ -4844,10 +4850,10 @@ mod tests {
                             pos: CodePlace::new(1, 75)
                         },
                         other: None,
-                        returntype: Type::Normal {
+                        returntype: Some(Type::Normal {
                             name: "X",
                             pos: CodePlace::new(1, 84)
-                        },
+                        }),
                         block: arena.alloc(Node::Expr(Expr::Block {
                             expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
                                 stmt: arena.alloc(Node::Expr(Expr::Return {
@@ -6661,10 +6667,10 @@ mod tests {
                             pos: CodePlace::new(1, 49)
                         }
                     )),
-                    returntype: Type::Normal {
+                    returntype: Some(Type::Normal {
                         name: "State",
                         pos: CodePlace::new(1, 59)
-                    },
+                    }),
                     block: arena.alloc(Node::Expr(Expr::Block {
                         expr: vec![arena.alloc(Node::Stmt(Stmt::ExprStmt {
                             stmt: arena.alloc(Node::Expr(Expr::Return {
