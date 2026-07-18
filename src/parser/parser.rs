@@ -304,6 +304,11 @@ pub enum Type<'a, 'src> {
         ty: Box<Type<'a, 'src>>,
         pos: CodePlace,
     },
+    FunctionPointer {
+        returntype: Box<Type<'a, 'src>>,
+        parameters: Vec<Type<'a, 'src>>,
+        pos: CodePlace,
+    },
     Unit(CodePlace),
     Never(CodePlace),
 }
@@ -591,6 +596,69 @@ fn parse_type<'a, 'src>(
         TokenType::Ident(s) => Some(s),
         TokenType::Keyword(s) if s == "never" => {
             return Ok((Type::Never(tokens[0].place), 1));
+        }
+        TokenType::Keyword(s) if s == "fn" => {
+            tokprog = 2;
+            match *gettok!(tokens, 1) {
+                TokenType::Operator(s) if s == "<" => (),
+                _ => errs.push((ParserError::UnexpectedToken, tokens[1].place)),
+            }
+
+            let returntype = parse_type(arena, &tokens[tokprog..]);
+            let returnty_tokprog = match returntype {
+                Ok(ref s) => s.1,
+                Err(ref e) => {
+                    errs.extend(e.iter().copied());
+                    skip_next(tokens, &[TokenType::Comma, TokenType::LeftParenthesis])
+                }
+            };
+            tokprog += returnty_tokprog;
+
+            match *gettok!(tokens, tokprog) {
+                TokenType::LeftParenthesis => tokprog += 1,
+                _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
+            }
+
+            let mut fp_parts: Vec<Type<'a, 'src>> = Vec::new();
+
+            while *gettok!(tokens, tokprog) != TokenType::RightParenthesis {
+                let fp_ty = parse_type(arena, &tokens[tokprog..]);
+
+                match fp_ty {
+                    Ok(s) => {
+                        tokprog += s.1;
+                        fp_parts.push(s.0);
+                    }
+                    Err(e) => {
+                        errs.extend(e.iter().copied());
+                        tokprog +=
+                            skip_next(tokens, &[TokenType::Comma, TokenType::RightParenthesis]);
+                    }
+                }
+
+                match *gettok!(tokens, tokprog) {
+                    TokenType::Comma => tokprog += 1,
+                    TokenType::RightParenthesis => (),
+                    _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog].place)),
+                }
+            }
+
+            tokprog += 2;
+
+            match *gettok!(tokens, tokprog - 1) {
+                TokenType::Operator(s) if s == ">" => (),
+                _ => errs.push((ParserError::UnexpectedToken, tokens[tokprog - 1].place)),
+            }
+
+            if let Ok(r) = returntype {
+                parsedtype = Some(Type::FunctionPointer {
+                    returntype: Box::new(r.0),
+                    parameters: fp_parts,
+                    pos: tokens[0].place,
+                });
+            }
+
+            None
         }
         TokenType::LeftParenthesis => {
             let mut types: Vec<Box<Type<'a, 'src>>> = Vec::new();
@@ -5142,6 +5210,60 @@ mod tests {
         assert_eq!(
             output.expect("Function failed for no reason.").0,
             Type::Never(CodePlace::new(1, 1))
+        );
+    }
+
+    #[test]
+    fn parse_type_test14() {
+        let tokens = lexer(b"fn<i32(u32, u64)>").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::FunctionPointer {
+                returntype: Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 4),
+                }),
+                parameters: vec![
+                    Type::Normal {
+                        name: "u32",
+                        pos: CodePlace::new(1, 8),
+                    },
+                    Type::Normal {
+                        name: "u64",
+                        pos: CodePlace::new(1, 13),
+                    }
+                ],
+                pos: CodePlace::new(1, 1),
+            },
+        );
+    }
+
+    #[test]
+    fn parse_type_test15() {
+        let tokens = lexer(b"fn<()()>*?").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_type(&arena, &tokens);
+
+        assert_eq!(
+            output.expect("Function failed for no reason.").0,
+            Type::Optional {
+                ty: Box::new(Type::Pointer {
+                    ty: Box::new(Type::FunctionPointer {
+                        returntype: Box::new(Type::Unit(CodePlace::new(1, 4))),
+                        parameters: Vec::new(),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1),
+                }),
+                pos: CodePlace::new(1, 1),
+            }
         );
     }
 

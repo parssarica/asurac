@@ -193,6 +193,10 @@ pub enum ThirTypeKind<'thir, 'src> {
         modfield: &'src str,
     },
     Optional(&'thir ThirType<'thir, 'src>),
+    FunctionPointer {
+        returntype: &'thir ThirType<'thir, 'src>,
+        parameters: Vec<&'thir ThirType<'thir, 'src>>,
+    },
     Unit,
     Never,
 }
@@ -484,6 +488,45 @@ fn lowertype<'thir, 'hir, 'sym, 'symhir, 'src>(
                 thirscopes,
                 alreadylowered,
             )?),
+            pos: *pos,
+        },
+        HirType::FunctionPointer {
+            returntype,
+            parameters,
+            pos,
+        } => ThirType {
+            tytype: ThirTypeKind::FunctionPointer {
+                returntype: lowertype(
+                    arena,
+                    tyarena,
+                    returntype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                )?,
+                parameters: {
+                    let mut lowered_params = Vec::new();
+
+                    for param in parameters {
+                        lowered_params.push(lowertype(
+                            arena,
+                            tyarena,
+                            param,
+                            symtable,
+                            definitions,
+                            scopes,
+                            thirdefinitions,
+                            thirscopes,
+                            alreadylowered,
+                        )?);
+                    }
+
+                    lowered_params
+                },
+            },
             pos: *pos,
         },
         HirType::Unit(pos) => ThirType {
@@ -2090,6 +2133,51 @@ mod tests {
     use crate::semanticanalysis::asttohir::asttohir::asttohir;
     use crate::semanticanalysis::symtablegen::symtablegen::gensymtable;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn lower_function_pointer_test() {
+        let arena = Arena::new();
+        let tyarena = Arena::new();
+        let lowered = lowertype(
+            &arena,
+            &tyarena,
+            &HirType::FunctionPointer {
+                returntype: Box::new(HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 4),
+                }),
+                parameters: vec![HirType::Normal {
+                    name: "u64",
+                    pos: CodePlace::new(1, 9),
+                }],
+                pos: CodePlace::new(1, 1),
+            },
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            lowered,
+            tyarena.alloc(ThirType {
+                tytype: ThirTypeKind::FunctionPointer {
+                    returntype: &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("i32"),
+                        pos: CodePlace::new(1, 4),
+                    }),
+                    parameters: vec![&*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("u64"),
+                        pos: CodePlace::new(1, 9),
+                    })],
+                },
+                pos: CodePlace::new(1, 1),
+            }),
+        );
+    }
 
     #[test]
     fn lower_to_thir_test1() {

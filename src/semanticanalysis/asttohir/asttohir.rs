@@ -181,6 +181,11 @@ pub enum HirType<'hir, 'src> {
         ty: Box<HirType<'hir, 'src>>,
         pos: CodePlace,
     },
+    FunctionPointer {
+        returntype: Box<HirType<'hir, 'src>>,
+        parameters: Vec<HirType<'hir, 'src>>,
+        pos: CodePlace,
+    },
     Unit(CodePlace),
     Never(CodePlace),
 }
@@ -556,6 +561,49 @@ fn lower_type<'ast, 'hir, 'src, 'sym, 'symhir>(
                     pos: *pos,
                 }),
             ),
+            pos: *pos,
+        },
+        Type::FunctionPointer { returntype, parameters, pos } => HirType::FunctionPointer {
+            returntype: Box::new(lower_type(
+                    arena,
+                    returntype,
+                    symtable,
+                    definitions,
+                    scopes,
+                    hirdefinitions,
+                    hirscopes,
+                    lowercontinueto,
+                    level,
+                )
+                .inspect_err(|e| errs.extend(e))
+                .unwrap_or_else(|_| HirType::Normal {
+                    name: "",
+                    pos: *pos,
+                })),
+            parameters: {
+                let mut lowered_params = Vec::new();
+
+                for param in parameters {
+                    lowered_params.push(lower_type(
+                        arena,
+                        param,
+                        symtable,
+                        definitions,
+                        scopes,
+                        hirdefinitions,
+                        hirscopes,
+                        lowercontinueto,
+                        level,
+                    )
+                    .inspect_err(|e| errs.extend(e))
+                    .unwrap_or_else(|_| HirType::Normal {
+                        name: "",
+                        pos: *pos,
+                    }));
+                }
+
+                lowered_params
+            },
             pos: *pos,
         },
         Type::Unit(pos) => HirType::Unit(*pos),
@@ -2761,6 +2809,46 @@ mod tests {
         assert_eq!(
             lowered.unwrap(),
             HirType::Never(CodePlace::new(1, 1))
+        );
+    }
+
+    #[test]
+    fn type_lowering_test5() {
+        let arena = Arena::new();
+        let lowered = lower_type(
+            &arena,
+            &Type::FunctionPointer {
+                returntype: Box::new(Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 4),
+                }),
+                parameters: vec![Type::Normal {
+                    name: "u64",
+                    pos: CodePlace::new(1, 9),
+                }],
+                pos: CodePlace::new(1, 1),
+            },
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            None,
+            0,
+        );
+        assert_eq!(
+            lowered.unwrap(),
+            HirType::FunctionPointer {
+                returntype: Box::new(HirType::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, 4),
+                }),
+                parameters: vec![HirType::Normal {
+                    name: "u64",
+                    pos: CodePlace::new(1, 9),
+                }],
+                pos: CodePlace::new(1, 1),
+            }
         );
     }
 
