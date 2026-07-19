@@ -64,6 +64,9 @@ fn main() {
                 asurac::parser::parser::ParserError::UnexpectedMatchType => {
                     println!("Unexpected Match Type found at line {}.", e.1.line)
                 }
+                asurac::parser::parser::ParserError::InclusiveRangeWithNoEnd => {
+                    println!("Inclusive range with no end found at line {}.", e.1.line)
+                }
             },
             asurac::compiler::CompileError::SymbolTable(e) => match e.0 {
                 asurac::semanticanalysis::symtablegen::symtablegen::SymbolTableError::FunctionDeclInScope => {

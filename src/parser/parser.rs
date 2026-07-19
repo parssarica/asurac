@@ -232,6 +232,13 @@ pub enum Expr<'a, 'src> {
         index: &'a Node<'a, 'src>,
         pos: CodePlace,
     },
+    Slice {
+        obj: &'a Node<'a, 'src>,
+        start: Option<&'a Node<'a, 'src>>,
+        end: Option<&'a Node<'a, 'src>>,
+        inclusive: bool,
+        pos: CodePlace,
+    },
     Dereference {
         expr: &'a Node<'a, 'src>,
         pos: CodePlace,
@@ -325,6 +332,7 @@ pub enum ParserError {
     MissingField,
     ExpectedSemicolon,
     UnexpectedMatchType,
+    InclusiveRangeWithNoEnd,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -3160,7 +3168,7 @@ fn parse_expr<'a, 'src>(
             None
         }
     };
-    let mut tok_prog;
+    let mut tok_prog = 0;
     let mut right;
 
     while let Some(tok) = tokens.get(i) {
@@ -3245,30 +3253,147 @@ fn parse_expr<'a, 'src>(
                         })))
                     }
                     TokenType::LeftSquareBracket => {
-                        let expr;
-                        expr = parse_expr(arena, &tokens[i..], 0);
-                        tok_prog = if expr.is_err() {
-                            errs.extend(expr.as_ref().unwrap_err().iter().copied());
-                            skip_next(tokens, &safetoks)
-                        } else {
-                            expr.as_ref().unwrap().1
+                        let mut start: Option<&'a Node<'a, 'src>> = None;
+                        let mut end: Option<&'a Node<'a, 'src>> = None;
+                        let mut inclusive: bool = false;
+                        let mut is_slice: bool = false;
+                        let mut expr = match *gettok!(tokens, i) {
+                            TokenType::DotDot => match *gettok!(tokens, i + 1) {
+                                TokenType::Operator(s) if s == "=" => {
+                                    parse_expr(arena, gettokrange!(tokens, i + 2..), 0)
+                                }
+                                _ => parse_expr(arena, gettokrange!(tokens, i + 1..), 0),
+                            },
+                            _ => parse_expr(arena, &tokens[i..], 0),
                         };
+                        let mut anyerr: bool = false;
+                        match *gettok!(tokens, i) {
+                            TokenType::DotDot => {
+                                i += 1;
+                                is_slice = true;
+                                match *gettok!(tokens, i) {
+                                    TokenType::Operator(s) if s == "=" => {
+                                        i += 1;
+                                        inclusive = true;
+                                    }
+                                    _ => (),
+                                }
+
+                                match *gettok!(tokens, i) {
+                                    TokenType::RightSquareBracket => (),
+                                    _ => {
+                                        end = {
+                                            i += if expr.is_err() {
+                                                errs.extend(
+                                                    expr.as_ref().unwrap_err().iter().copied(),
+                                                );
+                                                anyerr = true;
+                                                skip_next(tokens, &safetoks)
+                                            } else {
+                                                expr.as_ref().unwrap().1
+                                            };
+
+                                            match expr {
+                                                Ok(e) => Some(e.0),
+                                                _ => None,
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                                tok_prog = if expr.is_err() {
+                                    errs.extend(expr.as_ref().unwrap_err().iter().copied());
+                                    anyerr = true;
+                                    skip_next(tokens, &safetoks)
+                                } else {
+                                    expr.as_ref().unwrap().1
+                                };
+                            }
+                        }
+
                         match *gettok!(tokens, tok_prog + i) {
                             TokenType::RightSquareBracket => (),
+                            TokenType::DotDot if expr.is_ok() => {
+                                start = match expr {
+                                    Ok(s) => Some(s.0),
+                                    _ => None,
+                                };
+                                is_slice = true;
+                                i += 1;
+                                match *gettok!(tokens, tok_prog + i) {
+                                    TokenType::Operator(s) if s == "=" => {
+                                        i += 1;
+                                        inclusive = true;
+                                    }
+                                    _ => (),
+                                }
+
+                                match *gettok!(tokens, tok_prog + i) {
+                                    TokenType::RightSquareBracket => (),
+                                    _ => {
+                                        end = {
+                                            expr = parse_expr(arena, &tokens[tok_prog + i..], 0);
+                                            i += if expr.is_err() {
+                                                errs.extend(
+                                                    expr.as_ref().unwrap_err().iter().copied(),
+                                                );
+                                                anyerr = true;
+                                                skip_next(tokens, &safetoks)
+                                            } else {
+                                                expr.as_ref().unwrap().1
+                                            };
+
+                                            match *gettok!(tokens, tok_prog + i) {
+                                                TokenType::RightSquareBracket => (),
+                                                _ => {
+                                                    errs.push((
+                                                        ParserError::UnclosedSquareBracket,
+                                                        tokens[tok_prog + i].place,
+                                                    ));
+                                                    anyerr = true;
+                                                }
+                                            }
+
+                                            match expr {
+                                                Ok(e) => Some(e.0),
+                                                _ => None,
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             _ => {
                                 errs.push((
                                     ParserError::UnclosedSquareBracket,
                                     tokens[tok_prog + i].place,
                                 ));
+                                anyerr = true;
                             }
                         }
+
+                        if end.is_none() && inclusive {
+                            errs.push((ParserError::InclusiveRangeWithNoEnd, tokens[i].place));
+                            anyerr = true;
+                        }
+
                         tok_prog += 1;
-                        if expr.is_ok() {
-                            Some(arena.alloc(Node::Expr(Expr::Index {
-                                obj: left.unwrap(),
-                                index: expr.unwrap().0,
-                                pos: tokens[i].place,
-                            })))
+                        if !anyerr {
+                            if is_slice {
+                                Some(arena.alloc(Node::Expr(Expr::Slice {
+                                    obj: left.unwrap(),
+                                    start: start,
+                                    end: end,
+                                    inclusive: inclusive,
+                                    pos: tokens[i].place,
+                                })))
+                            } else {
+                                Some(arena.alloc(Node::Expr(Expr::Index {
+                                    obj: left.unwrap(),
+                                    index: expr.unwrap().0,
+                                    pos: tokens[i].place,
+                                })))
+                            }
                         } else {
                             None
                         }
@@ -5952,6 +6077,82 @@ mod tests {
                 pos: CodePlace::new(1, 1),
             }))],
         );
+    }
+
+    #[test]
+    fn parse_slice_test1() {
+        let tokens = lexer(b"const x: i32 = a[1..2]; const x: i32 = a[1..=2]; const x: i32 = a[..2]; const x: i32 = a[..=2]; const x: i32 = a[1..];").unwrap();
+
+        let arena = Arena::new();
+
+        let output = parse_stmt(&arena, &tokens);
+
+        let mut asts = Vec::new();
+
+        let starts = [
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 1,
+                pos: CodePlace::new(1, 18),
+            }))),
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 1,
+                pos: CodePlace::new(1, 42),
+            }))),
+            None,
+            None,
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 1,
+                pos: CodePlace::new(1, 114),
+            }))),
+        ];
+        let ends = [
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 2,
+                pos: CodePlace::new(1, 21),
+            }))),
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 2,
+                pos: CodePlace::new(1, 46),
+            }))),
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 2,
+                pos: CodePlace::new(1, 69),
+            }))),
+            Some(&*arena.alloc(Node::Expr(Expr::Number {
+                expr: 2,
+                pos: CodePlace::new(1, 93),
+            }))),
+            None,
+        ];
+        let indexpos = [21, 46, 70, 94, 115];
+        let varpos = [1, 25, 50, 73, 97];
+        let identpos = [16, 40, 65, 88, 112];
+        let typos = [10, 34, 59, 82, 106];
+        let inclusives = [false, true, false, true, false];
+
+        for i in 0..5 {
+            asts.push(arena.alloc(Node::Stmt(Stmt::Const {
+                name: "x",
+                vartype: Type::Normal {
+                    name: "i32",
+                    pos: CodePlace::new(1, typos[i]),
+                },
+                value: Some(arena.alloc(Node::Expr(Expr::Slice {
+                    obj: arena.alloc(Node::Expr(Expr::Ident {
+                        expr: "a",
+                        pos: CodePlace::new(1, identpos[i]),
+                    })),
+                    start: starts[i],
+                    end: ends[i],
+                    inclusive: inclusives[i],
+                    pos: CodePlace::new(1, indexpos[i]),
+                }))),
+                ispublic: false,
+                pos: CodePlace::new(1, varpos[i]),
+            })));
+        }
+
+        assert_eq!(output.expect("Function failed for no reason.").0, asts,);
     }
 
     #[test]
