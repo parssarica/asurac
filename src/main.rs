@@ -118,6 +118,12 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::UseOfStatementAsValue => {
                     println!("Use of statement as value at line {}.", e.1.line);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::TypeAnnotationsRequired => {
+                    println!("Type annotations required at line {}.", e.1.line);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::ArraySizeMismatch { expected, found }=> {
+                    println!("Array size mismatch at line {}. Expected: {}, found: {}.", e.1.line, expected, found);
+                },
             },
         });
         std::process::exit(1);
