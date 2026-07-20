@@ -124,6 +124,12 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::ArraySizeMismatch { expected, found }=> {
                     println!("Array size mismatch at line {}. Expected: {}, found: {}.", e.1.line, expected, found);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NonIndexableTypeIndexed(ty) => {
+                    println!("Non indexable type indexed at line {}. Type: {}.", e.1.line, ty);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NonSliceableTypeSliced(ty) => {
+                    println!("Non sliceable type sliced at line {}. Type: {}.", e.1.line, ty);
+                },
             },
         });
         std::process::exit(1);

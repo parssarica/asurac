@@ -8,7 +8,7 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
             _ => return false,
         };
 
-        if name == "char" {
+        if name == "char" || name == "usize" || name == "isize" {
             return true;
         }
 
@@ -169,6 +169,28 @@ mod tests {
         });
 
         assert!(!ty.is_number());
+    }
+
+    #[test]
+    fn is_number_test8() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("usize"),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.is_number());
+    }
+
+    #[test]
+    fn is_number_test9() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("isize"),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.is_number());
     }
 
     #[test]
