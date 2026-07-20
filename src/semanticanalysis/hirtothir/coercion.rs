@@ -1,6 +1,79 @@
 use crate::semanticanalysis::hirtothir::hirtothir::{ThirType, ThirTypeKind};
 use crate::CodePlace;
 
+impl<'thir, 'src> PartialEq for ThirType<'thir, 'src> {
+    fn eq(&self, otherty: &Self) -> bool {
+        let other = &otherty.tytype;
+
+        match &self.tytype {
+            ThirTypeKind::Normal(s) => match other {
+                ThirTypeKind::Normal(n) if n == s => true,
+                _ => false,
+            },
+            ThirTypeKind::Generic {
+                genericname,
+                generictype,
+            } => match other {
+                ThirTypeKind::Generic {
+                    genericname: gn,
+                    generictype: gt,
+                } if genericname == gn
+                    && generictype.iter().enumerate().all(|x| gt[x.0].eq(x.1)) =>
+                {
+                    true
+                }
+                _ => false,
+            },
+            ThirTypeKind::Tuple(tys) => match other {
+                ThirTypeKind::Tuple(other_tys)
+                    if tys.len() == other_tys.len()
+                        && tys.iter().enumerate().all(|x| tys[x.0].eq(x.1)) =>
+                {
+                    true
+                }
+                _ => false,
+            },
+            ThirTypeKind::Array { arrtype, .. } => match other {
+                ThirTypeKind::Array { arrtype: t, .. } if arrtype.eq(t) => true,
+                _ => false,
+            },
+            ThirTypeKind::Slice(ty) => match other {
+                ThirTypeKind::Slice(other_ty) if ty.eq(other_ty) => true,
+                _ => false,
+            },
+            ThirTypeKind::Pointer(ty) => match other {
+                ThirTypeKind::Pointer(other_ty) if ty.eq(other_ty) => true,
+                _ => false,
+            },
+            ThirTypeKind::Module { modtype, modfield } => match other {
+                ThirTypeKind::Module {
+                    modtype: md,
+                    modfield: mf,
+                } if modfield == mf && modtype.eq(md) => true,
+                _ => false,
+            },
+            ThirTypeKind::Optional(ty) => match other {
+                ThirTypeKind::Optional(other_ty) if ty.eq(other_ty) => true,
+                _ => false,
+            },
+            ThirTypeKind::FunctionPointer {
+                returntype,
+                parameters,
+            } => match other {
+                ThirTypeKind::FunctionPointer {
+                    returntype: r,
+                    parameters: p,
+                } if returntype.eq(r) && p.iter().enumerate().all(|x| parameters[x.0].eq(x.1)) => {
+                    true
+                }
+                _ => false,
+            },
+            ThirTypeKind::Unit => matches!(other, ThirTypeKind::Unit),
+            ThirTypeKind::Never => matches!(other, ThirTypeKind::Never),
+        }
+    }
+}
+
 impl<'thir, 'src> ThirType<'thir, 'src> {
     pub fn is_number(&self) -> bool {
         let name = match self.tytype {
