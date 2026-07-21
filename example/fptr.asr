@@ -1,0 +1,59 @@
+pub struct MathOp {
+    pub name: string;
+    // Storing a function pointer inside a struct
+    pub operation: fn<i32(i32, i32)>;
+}
+
+fn add(a: i32, b: i32) -> i32 {
+    return a + b;
+}
+
+fn multiply(a: i32, b: i32) -> i32 {
+    return a * b;
+}
+
+// A generic identity function
+fn identity(val: T) -> T generic T {
+    return val;
+}
+
+// Higher-order function: takes a function pointer as an argument
+fn execute_and_print(x: i32, y: i32, action: fn<i32(i32, i32)>) {
+    const result: i32 = action(x, y); // Direct invocation syntax
+    printfln("Execution result: %d", result);
+}
+
+fn main() -> i32 {
+    const STDOUT: i32 = 1;
+
+    // 1. Assigning regular functions to pointers
+    mut current_op: fn<i32(i32, i32)> = add;
+    printfln("Add result: %d", current_op(10, 5));
+
+    current_op = multiply;
+    printfln("Multiply result: %d", current_op(10, 5));
+
+    // 2. Passing function pointers to other functions
+    execute_and_print(20, 30, add);
+
+    // 3. Storing in a struct configuration
+    const op_bundle: MathOp = MathOp {
+        name: "Multiplier",
+        operation: multiply
+    };
+    const structural_calc: i32 = op_bundle.operation(4, 5);
+
+    // 4. Resolving Generic Functions to Function Pointers
+    // The type system infers T based on the variable's explicit pointer signature
+    const int_identity_ptr: fn<i32(i32)> = identity; 
+    const str_identity_ptr: fn<string(string)> = identity;
+
+    const test_int: i32 = int_identity_ptr(999);
+    const test_str: string = str_identity_ptr("Asura Function Pointers");
+
+    printfln("Int Identity: %d", test_int);
+    printfln("Str Identity: %s", test_str);
+
+    syscall(1, STDOUT, "Function pointers verified.\n", 28);
+    return 0;
+}

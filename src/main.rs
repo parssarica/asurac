@@ -130,6 +130,21 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NonSliceableTypeSliced(ty) => {
                     println!("Non sliceable type sliced at line {}. Type: {}.", e.1.line, ty);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NonDeferenceableTypeDereferenced(ty) => {
+                    println!("Non deferenceable type dereferenced at line {}. Type: {}.", e.1.line, ty);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::PrimitiveTypeFieldAccessing(ty) => {
+                    println!("Primitive type field accessing at line {}. Type: {}.", e.1.line, ty);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NotAllowedTypeFieldAccessing(ty) => {
+                    println!("Not allowed type field accessing at line {}. Type: {}.", e.1.line, ty);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::NotExistingFieldAccess { structname, field } => {
+                    println!("Not existing field access at line {}. Struct name: {}. Field: {}", e.1.line, structname, field);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::OutOfBoundsInTuple { totalsize, index } => {
+                    println!("Out of bounds in tuple at line {}. Total size: {}. Index: {}", e.1.line, totalsize, index);
+                },
             },
         });
         std::process::exit(1);

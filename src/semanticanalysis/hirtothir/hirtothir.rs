@@ -269,6 +269,38 @@ pub enum HirToThirLoweringError<'src> {
     },
     NonSliceableTypeSliced(String),
     NonIndexableTypeIndexed(String),
+    NonDeferenceableTypeDereferenced(String),
+    PrimitiveTypeFieldAccessing(String),
+    NotAllowedTypeFieldAccessing(String),
+    NotExistingFieldAccess {
+        structname: &'src str,
+        field: &'src str,
+    },
+    OutOfBoundsInTuple {
+        totalsize: usize,
+        index: usize,
+    },
+}
+
+fn get_type_name<'thir, 'src>(
+    ty: &'thir ThirType<'thir, 'src>,
+    field: &'src str,
+) -> Result<Option<&'src str>, Vec<(HirToThirLoweringError<'src>, CodePlace)>> {
+    Ok(match ty.tytype {
+        ThirTypeKind::Normal(n) => Some(n),
+        ThirTypeKind::Generic { genericname, .. } => Some(genericname),
+        ThirTypeKind::Tuple(_) if field.chars().all(|x| x >= '0' && x <= '9') => None,
+        ThirTypeKind::Slice(_) if field == "len" => None,
+        ThirTypeKind::Pointer(n) => get_type_name(n, field)?,
+        ThirTypeKind::Module { modfield, .. } if modfield == field => None,
+        ThirTypeKind::Optional(_) if ["is_some", "is_none"].contains(&field) => None,
+        _ => {
+            return Err(vec![(
+                HirToThirLoweringError::NotAllowedTypeFieldAccessing(format!("{:?}", ty)),
+                ty.pos,
+            )])
+        }
+    })
 }
 
 fn convert_to_type<'thir, 'src>(
@@ -1524,6 +1556,180 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ThirExpr::StructObj {
                     structobj: *structobj,
                     fields: lowered_fields,
+                },
+                ty,
+            )
+        }
+        HirExpr::Member {
+            obj,
+            field,
+            dereferencing,
+        } => {
+            let obj_lowered = lowerexpr(
+                arena,
+                tyarena,
+                obj,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                alreadylowered,
+                None,
+            )?;
+
+            let obj_ty = match obj_lowered {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            match obj_ty.tytype {
+                ThirTypeKind::Pointer(_) => (),
+                _ if *dereferencing => {
+                    return Err(vec![(
+                        HirToThirLoweringError::NonDeferenceableTypeDereferenced(format!(
+                            "{:?}",
+                            obj_ty
+                        )),
+                        *pos,
+                    )])
+                }
+                _ => (),
+            }
+
+            let obj_name = get_type_name(obj_ty, *field)?;
+
+            if obj_ty.is_primitive() {
+                return Err(vec![(
+                    HirToThirLoweringError::PrimitiveTypeFieldAccessing(format!("{:?}", obj_ty)),
+                    *pos,
+                )]);
+            }
+
+            let ty = match obj_name {
+                Some(obj_n) => {
+                    let index = {
+                        let Some(s) = thirdefinitions.iter().position(|x| match x.unwrap() {
+                            ThirNode::Stmt {
+                                stmt: ThirStmt::Struct { name, .. },
+                                ..
+                            }
+                            | ThirNode::Stmt {
+                                stmt: ThirStmt::Enum { enumname: name, .. },
+                                ..
+                            } if *name == obj_n => true,
+                            _ => false,
+                        }) else {
+                            return Err(vec![(
+                                HirToThirLoweringError::NotAllowedTypeFieldAccessing(format!(
+                                    "{:?}",
+                                    obj_ty
+                                )),
+                                *pos,
+                            )]);
+                        };
+
+                        s
+                    };
+                    let obj_type = match thirdefinitions[index] {
+                        Some(n) => n,
+                        _ => {
+                            let lowered = lowerstmt(
+                                arena,
+                                tyarena,
+                                definitions[index].unwrap(),
+                                symtable,
+                                definitions,
+                                scopes,
+                                thirdefinitions,
+                                thirscopes,
+                                alreadylowered,
+                            )?;
+
+                            alreadylowered.push((definitions[index].unwrap(), lowered));
+
+                            lowered
+                        }
+                    };
+
+                    match obj_type {
+                        ThirNode::Stmt {
+                            stmt: ThirStmt::Struct { name, fields, .. },
+                            ..
+                        } => {
+                            let found_ty = 'tyloop: {
+                                for field_org in fields {
+                                    if field_org.0 == *field {
+                                        break 'tyloop field_org.1;
+                                    }
+                                }
+
+                                return Err(vec![(
+                                    HirToThirLoweringError::NotExistingFieldAccess {
+                                        structname: name,
+                                        field: field,
+                                    },
+                                    *pos,
+                                )]);
+                            };
+
+                            expecttype!(expectedtype, found_ty, *pos)
+                        }
+                        ThirNode::Stmt {
+                            stmt: ThirStmt::Enum { enumtype, .. },
+                            ..
+                        } => {
+                            expecttype!(expectedtype, enumtype, *pos)
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                None => {
+                    expecttype!(
+                        expectedtype,
+                        match &obj_ty.tytype {
+                            ThirTypeKind::Tuple(n) => {
+                                let index = field.parse::<usize>().unwrap();
+                                if index >= n.len() {
+                                    return Err(vec![(
+                                        HirToThirLoweringError::OutOfBoundsInTuple {
+                                            totalsize: n.len(),
+                                            index: index,
+                                        },
+                                        *pos,
+                                    )]);
+                                }
+
+                                n[index]
+                            }
+                            ThirTypeKind::Slice(_) => &*tyarena.alloc(ThirType {
+                                tytype: ThirTypeKind::Slice(&*tyarena.alloc(ThirType {
+                                    tytype: ThirTypeKind::Normal("usize"),
+                                    pos: *pos,
+                                })),
+                                pos: *pos,
+                            }),
+                            ThirTypeKind::Optional(_) | ThirTypeKind::Module { .. } => &*tyarena
+                                .alloc(ThirType {
+                                    // TODO: Change modules
+                                    tytype: ThirTypeKind::Slice(&*tyarena.alloc(ThirType {
+                                        tytype: ThirTypeKind::Normal("bool"),
+                                        pos: *pos,
+                                    })),
+                                    pos: *pos,
+                                }),
+                            _ => unreachable!(),
+                        },
+                        *pos
+                    )
+                }
+            };
+
+            (
+                ThirExpr::Member {
+                    obj: obj_lowered,
+                    field: field,
+                    dereferencing: *dereferencing,
                 },
                 ty,
             )
@@ -5388,6 +5594,156 @@ mod tests {
                 vec![vardecl1, vardecl2,],
                 vec![Some(vardecl1), Some(vardecl2)],
                 vec![None,]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test35() {
+        let tokens = lexer(
+            b"struct X { a: i32; } enum A: u64 { field } const a: A; const b: X; b.a; a.field;",
+        )
+        .unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let structdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Struct {
+                name: "X",
+                fields: vec![(
+                    "a",
+                    &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("i32"),
+                        pos: CodePlace::new(1, 15),
+                    }),
+                    false,
+                )],
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+                generics: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let enumdecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Enum {
+                enumname: "A",
+                enumtype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("u64"),
+                    pos: CodePlace::new(1, 30),
+                }),
+                fields: vec![("field", None)],
+                methods: Vec::new(),
+                overloads: Vec::new(),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 22),
+        });
+        let vardecl1 = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "a",
+                vartype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("A"),
+                    pos: CodePlace::new(1, 53),
+                }),
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 44),
+        });
+        let vardecl2 = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "b",
+                vartype: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("X"),
+                    pos: CodePlace::new(1, 65),
+                }),
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 56),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    structdecl,
+                    enumdecl,
+                    vardecl1,
+                    vardecl2,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Member {
+                                obj: &*thirarena.alloc(ThirNode::Expr {
+                                    expr: ThirExpr::Variable(3),
+                                    ty: &*thirtypearena.alloc(ThirType {
+                                        tytype: ThirTypeKind::Normal("X"),
+                                        pos: CodePlace::new(1, 65)
+                                    }),
+                                    pos: CodePlace::new(1, 68),
+                                }),
+                                field: "a",
+                                dereferencing: false,
+                            },
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("i32"),
+                                pos: CodePlace::new(1, 15)
+                            }),
+                            pos: CodePlace::new(1, 70)
+                        })),
+                        pos: CodePlace::new(1, 68)
+                    }),
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Member {
+                                obj: &*thirarena.alloc(ThirNode::Expr {
+                                    expr: ThirExpr::Variable(2),
+                                    ty: &*thirtypearena.alloc(ThirType {
+                                        tytype: ThirTypeKind::Normal("A"),
+                                        pos: CodePlace::new(1, 53)
+                                    }),
+                                    pos: CodePlace::new(1, 73),
+                                }),
+                                field: "field",
+                                dereferencing: false,
+                            },
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("u64"),
+                                pos: CodePlace::new(1, 30)
+                            }),
+                            pos: CodePlace::new(1, 75)
+                        })),
+                        pos: CodePlace::new(1, 73)
+                    })
+                ],
+                vec![
+                    Some(structdecl),
+                    Some(enumdecl),
+                    Some(vardecl1),
+                    Some(vardecl2),
+                ],
+                vec![None]
             )
         );
     }

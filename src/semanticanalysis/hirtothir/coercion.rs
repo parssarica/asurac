@@ -75,6 +75,29 @@ impl<'thir, 'src> PartialEq for ThirType<'thir, 'src> {
 }
 
 impl<'thir, 'src> ThirType<'thir, 'src> {
+    fn prefix_checker(&self, prefixes: &str) -> bool {
+        let name = match self.tytype {
+            ThirTypeKind::Normal(n) => n,
+            _ => return false,
+        };
+
+        let Some(firstchar) = name.as_bytes().get(0).map(|c| *c as char) else {
+            return false;
+        };
+
+        if !prefixes.chars().any(|x| x == firstchar) {
+            return false;
+        }
+
+        if name.len() <= 1 {
+            return false;
+        }
+
+        let width = &name.as_bytes()[1..];
+
+        width.iter().all(|c| c.is_ascii_digit())
+    }
+
     pub fn is_number(&self) -> bool {
         let name = match self.tytype {
             ThirTypeKind::Normal(n) => n,
@@ -85,20 +108,11 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
             return true;
         }
 
-        let Some(firstchar) = name.as_bytes().get(0).map(|c| *c as char) else {
-            return false;
-        };
-        if firstchar != 'u' && firstchar != 'i' {
-            return false;
-        }
+        self.prefix_checker("ui")
+    }
 
-        if name.len() <= 1 {
-            return false;
-        }
-
-        let integer_width = &name.as_bytes()[1..];
-
-        integer_width.iter().all(|c| c.is_ascii_digit())
+    pub fn is_floating_point(&self) -> bool {
+        self.prefix_checker("f")
     }
 
     pub fn is_slice(&self) -> bool {
@@ -143,6 +157,21 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
                     tytype: ThirTypeKind::Normal(expectedtype),
                     pos: CodePlace::new(1, 1),
                 }) =>
+            {
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn is_primitive(&self) -> bool {
+        let primitive_types = ["string", "bool", "char"];
+
+        match self.tytype {
+            ThirTypeKind::Normal(name)
+                if self.is_number()
+                    || self.is_floating_point()
+                    || primitive_types.contains(&name) =>
             {
                 true
             }
@@ -264,6 +293,34 @@ mod tests {
         });
 
         assert!(ty.is_number());
+    }
+
+    #[test]
+    fn is_floating_point_test9() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("f32"),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty.is_floating_point());
+    }
+
+    #[test]
+    fn is_primitive_test2() {
+        let arena = Arena::new();
+        let names = ["i32", "f32", "string", "bool", "char"];
+        let tys: Vec<&ThirType> = names
+            .iter()
+            .map(|n| {
+                &*arena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal(n),
+                    pos: CodePlace::new(1, 1),
+                })
+            })
+            .collect();
+
+        assert!(tys.iter().all(|x| x.is_primitive()));
     }
 
     #[test]
