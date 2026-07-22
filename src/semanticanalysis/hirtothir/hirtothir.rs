@@ -5601,7 +5601,7 @@ mod tests {
     #[test]
     fn lower_to_thir_test35() {
         let tokens = lexer(
-            b"struct X { a: i32; } enum A: u64 { field } const a: A; const b: X; b.a; a.field;",
+            b"struct X { a: i32; } enum A: u64 { field } const a: A; const b: X; b.a; a.field; const c: X* = &b; c->a;",
         )
         .unwrap();
         let astarena = Arena::new();
@@ -5683,6 +5683,35 @@ mod tests {
             },
             pos: CodePlace::new(1, 56),
         });
+        let varty3_2 = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("X"),
+            pos: CodePlace::new(1, 91),
+        });
+        let varty3_3 = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("X"),
+            pos: CodePlace::new(1, 65),
+        });
+        let varty3 = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Pointer(varty3_2),
+            pos: CodePlace::new(1, 91),
+        });
+        let vardecl3 = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "c",
+                vartype: varty3,
+                value: Some(&*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Reference(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Variable(3),
+                        ty: varty3_3,
+                        pos: CodePlace::new(1, 97),
+                    })),
+                    ty: varty3,
+                    pos: CodePlace::new(1, 96),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 82),
+        });
 
         assert_eq!(
             thir,
@@ -5735,13 +5764,34 @@ mod tests {
                             pos: CodePlace::new(1, 75)
                         })),
                         pos: CodePlace::new(1, 73)
-                    })
+                    }),
+                    vardecl3,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Member {
+                                obj: &*thirarena.alloc(ThirNode::Expr {
+                                    expr: ThirExpr::Variable(4),
+                                    ty: varty3,
+                                    pos: CodePlace::new(1, 100),
+                                }),
+                                field: "a",
+                                dereferencing: true,
+                            },
+                            ty: &*thirtypearena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("i32"),
+                                pos: CodePlace::new(1, 15)
+                            }),
+                            pos: CodePlace::new(1, 103)
+                        })),
+                        pos: CodePlace::new(1, 100)
+                    }),
                 ],
                 vec![
                     Some(structdecl),
                     Some(enumdecl),
                     Some(vardecl1),
                     Some(vardecl2),
+                    Some(vardecl3),
                 ],
                 vec![None]
             )
