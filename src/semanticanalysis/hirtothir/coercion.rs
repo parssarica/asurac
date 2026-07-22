@@ -296,6 +296,17 @@ mod tests {
     }
 
     #[test]
+    fn is_number_test10() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Unit,
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(!ty.is_floating_point());
+    }
+
+    #[test]
     fn is_floating_point_test9() {
         let arena = Arena::new();
         let ty = arena.alloc(ThirType {
@@ -523,5 +534,166 @@ mod tests {
         });
 
         assert!(ty.coerces_with(ty2));
+    }
+
+    #[test]
+    fn is_eq_test1() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Generic {
+                genericname: "vec",
+                generictype: vec![arena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("string"),
+                    pos: CodePlace::new(1, 1),
+                })],
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Tuple(vec![arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("char"),
+                pos: CodePlace::new(1, 1),
+            })]),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty != ty2);
+        assert!(ty2 != ty);
+    }
+
+    #[test]
+    fn is_eq_test2() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Array {
+                size: None,
+                arrtype: arena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("string"),
+                    pos: CodePlace::new(1, 1),
+                }),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Slice(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("char"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty != ty2);
+        assert!(ty2 != ty);
+    }
+
+    #[test]
+    fn is_eq_test3() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Module {
+                modtype: arena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("u64"),
+                    pos: CodePlace::new(1, 1),
+                }),
+                modfield: "abc",
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Module {
+                modtype: arena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("i32"),
+                    pos: CodePlace::new(1, 1),
+                }),
+                modfield: "abc",
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let ty3 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Optional(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty != ty2);
+        assert!(ty == ty);
+        assert!(ty2 != ty);
+        assert!(ty != ty3);
+        assert!(ty3 != ty);
+    }
+
+    #[test]
+    fn is_eq_test4() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::FunctionPointer {
+                returntype: arena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("i32"),
+                    pos: CodePlace::new(1, 1),
+                }),
+                parameters: Vec::new(),
+            },
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Optional(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+        let ty3 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Optional(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("u32"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty != ty2);
+        assert!(ty2 != ty);
+        assert!(ty2 != ty3);
+        assert!(ty3 != ty2);
+    }
+
+    #[test]
+    fn is_eq_test5() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Pointer(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Optional(arena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, 1),
+            })),
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty != ty2);
+        assert!(ty2 != ty);
+        assert!(ty2 == ty2);
+    }
+
+    #[test]
+    fn is_eq_test6() {
+        let arena = Arena::new();
+        let ty = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Unit,
+            pos: CodePlace::new(1, 1),
+        });
+        let ty2 = arena.alloc(ThirType {
+            tytype: ThirTypeKind::Never,
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert!(ty != ty2);
+        assert!(ty2 != ty);
     }
 }
