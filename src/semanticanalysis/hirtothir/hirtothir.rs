@@ -2097,6 +2097,39 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ty,
             )
         }
+        HirExpr::Dereference(expr) => {
+            let lowered_expr = lowerexpr(
+                arena,
+                tyarena,
+                expr,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                alreadylowered,
+                None,
+            )?;
+            let lowered_ty = match lowered_expr {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            let ty = match lowered_ty.tytype {
+                ThirTypeKind::Pointer(n) => expecttype!(expectedtype, n, *pos),
+                _ => {
+                    return Err(vec![(
+                        HirToThirLoweringError::NonDeferenceableTypeDereferenced(format!(
+                            "{:?}",
+                            lowered_ty
+                        )),
+                        *pos,
+                    )])
+                }
+            };
+
+            (ThirExpr::Dereference(lowered_expr), ty)
+        }
         HirExpr::Return(expr)
         | HirExpr::Yield(expr)
         | HirExpr::Panic(expr)
@@ -6040,6 +6073,86 @@ mod tests {
                 ],
                 vec![Some(functiondefinition), Some(functiondefinition)],
                 vec![None, Some(functiondefinition), Some(body)]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test39() {
+        let tokens = lexer(b"const a: i32* = &5; *a;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let intty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 10),
+        });
+        let varty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Pointer(intty),
+            pos: CodePlace::new(1, 10),
+        });
+        let intty2 = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 18),
+        });
+        let vardecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "a",
+                vartype: varty,
+                value: Some(&*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Reference(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Number(5),
+                        ty: intty2,
+                        pos: CodePlace::new(1, 18),
+                    })),
+                    ty: varty,
+                    pos: CodePlace::new(1, 17),
+                })),
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    vardecl,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Dereference(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 22),
+                            })),
+                            ty: intty,
+                            pos: CodePlace::new(1, 21),
+                        })),
+                        pos: CodePlace::new(1, 21),
+                    })
+                ],
+                vec![Some(vardecl)],
+                vec![None]
             )
         );
     }
