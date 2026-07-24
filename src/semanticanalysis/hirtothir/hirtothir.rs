@@ -1,5 +1,7 @@
 use crate::common::Either;
-use crate::semanticanalysis::asttohir::asttohir::{HirExpr, HirNode, HirStmt, HirType};
+use crate::semanticanalysis::asttohir::asttohir::{
+    HirExpr, HirMatchType, HirNode, HirStmt, HirType,
+};
 use crate::semanticanalysis::symtablegen::symtablegen::Scope;
 use crate::CodePlace;
 use std::borrow::Cow;
@@ -209,18 +211,18 @@ pub enum ThirTypeKind<'thir, 'src> {
 }
 
 #[derive(PartialEq, Debug, Clone)]
-pub enum ThirMatchType<'hir, 'src> {
+pub enum ThirMatchType<'thir, 'src> {
     SingleMatch {
-        matched: &'hir ThirNode<'hir, 'src>,
+        matched: &'thir ThirNode<'thir, 'src>,
         pos: CodePlace,
     },
     MultipleMatch {
-        matched: Vec<ThirMatchType<'hir, 'src>>,
+        matched: Vec<ThirMatchType<'thir, 'src>>,
         pos: CodePlace,
     },
     RangeMatch {
-        begin: Option<&'hir ThirNode<'hir, 'src>>,
-        end: Option<&'hir ThirNode<'hir, 'src>>,
+        begin: Option<&'thir ThirNode<'thir, 'src>>,
+        end: Option<&'thir ThirNode<'thir, 'src>>,
         inclusive: bool,
         pos: CodePlace,
     },
@@ -280,6 +282,108 @@ pub enum HirToThirLoweringError<'src> {
         totalsize: usize,
         index: usize,
     },
+}
+
+fn lower_match<'thir, 'hir, 'sym, 'symhir, 'src>(
+    arena: &'thir Arena<ThirNode<'thir, 'src>>,
+    tyarena: &'thir Arena<ThirType<'thir, 'src>>,
+    ty: &HirMatchType<'hir, 'src>,
+    symtable: &'sym [Scope],
+    definitions: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
+    scopes: &'symhir [Option<&'hir HirNode<'hir, 'src>>],
+    thirdefinitions: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    thirscopes: &mut [Option<&'thir ThirNode<'thir, 'src>>],
+    alreadylowered: &mut Vec<(&'hir HirNode<'hir, 'src>, &'thir ThirNode<'thir, 'src>)>,
+    expectedtype: Option<&'thir ThirType<'thir, 'src>>,
+) -> Result<ThirMatchType<'thir, 'src>, Vec<(HirToThirLoweringError<'src>, CodePlace)>> {
+    Ok(match ty {
+        HirMatchType::SingleMatch { matched, pos } => ThirMatchType::SingleMatch {
+            matched: lowerexpr(
+                arena,
+                tyarena,
+                matched,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                alreadylowered,
+                expectedtype,
+            )?,
+            pos: *pos,
+        },
+        HirMatchType::MultipleMatch { matched, pos } => ThirMatchType::MultipleMatch {
+            matched: {
+                let mut errs: Vec<(HirToThirLoweringError<'src>, CodePlace)> = Vec::new();
+                let mut lowered: Vec<ThirMatchType<'thir, 'src>> = Vec::new();
+
+                for pattern in matched {
+                    match lower_match(
+                        arena,
+                        tyarena,
+                        pattern,
+                        symtable,
+                        definitions,
+                        scopes,
+                        thirdefinitions,
+                        thirscopes,
+                        alreadylowered,
+                        expectedtype,
+                    ) {
+                        Ok(e) => lowered.push(e),
+                        Err(e) => errs.extend(e),
+                    }
+                }
+
+                if !errs.is_empty() {
+                    return Err(errs);
+                }
+
+                lowered
+            },
+            pos: *pos,
+        },
+        HirMatchType::RangeMatch {
+            begin,
+            end,
+            inclusive,
+            pos,
+        } => ThirMatchType::RangeMatch {
+            begin: match begin {
+                Some(s) => Some(lowerexpr(
+                    arena,
+                    tyarena,
+                    s,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                    expectedtype,
+                )?),
+                None => None,
+            },
+            end: match end {
+                Some(s) => Some(lowerexpr(
+                    arena,
+                    tyarena,
+                    s,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                    expectedtype,
+                )?),
+                None => None,
+            },
+            inclusive: *inclusive,
+            pos: *pos,
+        },
+        HirMatchType::AnyMatch(pos) => ThirMatchType::AnyMatch(*pos),
+    })
 }
 
 fn get_type_name<'thir, 'src>(
@@ -734,10 +838,12 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
         HirExpr::Tuple(items) => {
             let mut lowered_items: Vec<&'thir ThirNode<'thir, 'src>> = Vec::new();
             let mut expectedtuple: Option<&[&'thir ThirType<'thir, 'src>]> = None;
+            let mut expect_unit: bool = false;
 
             if let Some(e) = expectedtype {
                 match &(e.tytype) {
                     ThirTypeKind::Tuple(n) => expectedtuple = Some(&n),
+                    ThirTypeKind::Unit => expect_unit = true,
                     _ => {
                         return Err(vec![(
                             HirToThirLoweringError::TypeMismatch {
@@ -774,12 +880,41 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 });
             }
 
+            if (expect_unit && lowered_items.len() != 0 && expectedtuple.is_some())
+                || (!expect_unit && lowered_items.len() == 0 && expectedtuple.is_some())
+                || (match expectedtuple {
+                    Some(s) => s.len() != lowered_items.len(),
+                    None => false,
+                })
+            {
+                return Err(vec![(
+                    HirToThirLoweringError::TypeMismatch {
+                        expected: format!(
+                            "tuple with size {}",
+                            match expectedtuple {
+                                Some(s) => s.len(),
+                                None => 0,
+                            }
+                        ),
+                        found: format!("tuple with size {}", lowered_items.len()),
+                    },
+                    *pos,
+                )]);
+            }
+
             (
                 ThirExpr::Tuple(lowered_items),
-                &*tyarena.alloc(ThirType {
-                    tytype: ThirTypeKind::Tuple(elementtys),
-                    pos: *pos,
-                }),
+                if elementtys.len() != 0 {
+                    &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Tuple(elementtys),
+                        pos: *pos,
+                    })
+                } else {
+                    &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Unit,
+                        pos: *pos,
+                    })
+                },
             )
         }
         HirExpr::Assign { lhs, rhs } => {
@@ -2166,6 +2301,106 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     HirExpr::Panic(_) => ThirExpr::Panic(lowered),
                     HirExpr::Free(_) => ThirExpr::Free(lowered),
                     _ => unreachable!(),
+                },
+                ty,
+            )
+        }
+        HirExpr::Match { value, matches } => {
+            let val_lowered = lowerexpr(
+                arena,
+                tyarena,
+                value,
+                symtable,
+                definitions,
+                scopes,
+                thirdefinitions,
+                thirscopes,
+                alreadylowered,
+                None,
+            )?;
+
+            let val_ty = match val_lowered {
+                ThirNode::Expr { ty, .. } => ty,
+                _ => unreachable!(),
+            };
+
+            let mut matches_lowered = Vec::new();
+
+            let found_ty = if matches.len() > 0 {
+                let first_pattern_lowered = lower_match(
+                    arena,
+                    tyarena,
+                    &matches[0].0,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                    Some(val_ty),
+                )?;
+                let first_expr_lowered = lowerexpr(
+                    arena,
+                    tyarena,
+                    matches[0].1,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                    None,
+                )?;
+                let first_ty = match first_expr_lowered {
+                    ThirNode::Expr { ty, .. } => ty,
+                    _ => unreachable!(),
+                };
+                matches_lowered.push((first_pattern_lowered, first_expr_lowered));
+
+                if matches.len() > 1 {
+                    for pattern in &matches[1..] {
+                        matches_lowered.push((
+                            lower_match(
+                                arena,
+                                tyarena,
+                                &pattern.0,
+                                symtable,
+                                definitions,
+                                scopes,
+                                thirdefinitions,
+                                thirscopes,
+                                alreadylowered,
+                                Some(val_ty),
+                            )?,
+                            lowerexpr(
+                                arena,
+                                tyarena,
+                                pattern.1,
+                                symtable,
+                                definitions,
+                                scopes,
+                                thirdefinitions,
+                                thirscopes,
+                                alreadylowered,
+                                Some(first_ty),
+                            )?,
+                        ));
+                    }
+                }
+
+                first_ty
+            } else {
+                &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Never,
+                    pos: CodePlace::new(1, 1),
+                })
+            };
+            let ty = expecttype!(expectedtype, found_ty, *pos);
+
+            (
+                ThirExpr::Match {
+                    value: val_lowered,
+                    matches: matches_lowered,
                 },
                 ty,
             )
@@ -6152,6 +6387,142 @@ mod tests {
                     })
                 ],
                 vec![Some(vardecl)],
+                vec![None]
+            )
+        );
+    }
+    #[test]
+    fn lower_to_thir_test40() {
+        let tokens =
+            lexer(b"match (5) { 10 => (), 20, 30 => (), 40..=50 => (), _ => () }").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let unittype_creator = |x| {
+            &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Unit,
+                pos: CodePlace::new(1, x),
+            })
+        };
+        let int_creator = |x| {
+            &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, x),
+            })
+        };
+
+        assert_eq!(
+            thir,
+            (
+                vec![&*thirarena.alloc(ThirNode::Stmt {
+                    stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Match {
+                            value: &*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(5),
+                                ty: int_creator(8),
+                                pos: CodePlace::new(1, 8),
+                            }),
+                            matches: vec![
+                                (
+                                    ThirMatchType::SingleMatch {
+                                        matched: &*thirarena.alloc(ThirNode::Expr {
+                                            expr: ThirExpr::Number(10),
+                                            ty: int_creator(8),
+                                            pos: CodePlace::new(1, 13),
+                                        }),
+                                        pos: CodePlace::new(1, 13),
+                                    },
+                                    &*thirarena.alloc(ThirNode::Expr {
+                                        expr: ThirExpr::Tuple(Vec::new()),
+                                        ty: unittype_creator(20),
+                                        pos: CodePlace::new(1, 20),
+                                    })
+                                ),
+                                (
+                                    ThirMatchType::MultipleMatch {
+                                        matched: vec![
+                                            ThirMatchType::SingleMatch {
+                                                matched: &*thirarena.alloc(ThirNode::Expr {
+                                                    expr: ThirExpr::Number(20),
+                                                    ty: int_creator(8),
+                                                    pos: CodePlace::new(1, 23),
+                                                }),
+                                                pos: CodePlace::new(1, 23),
+                                            },
+                                            ThirMatchType::SingleMatch {
+                                                matched: &*thirarena.alloc(ThirNode::Expr {
+                                                    expr: ThirExpr::Number(30),
+                                                    ty: int_creator(8),
+                                                    pos: CodePlace::new(1, 27),
+                                                }),
+                                                pos: CodePlace::new(1, 27),
+                                            }
+                                        ],
+                                        pos: CodePlace::new(1, 23),
+                                    },
+                                    &*thirarena.alloc(ThirNode::Expr {
+                                        expr: ThirExpr::Tuple(Vec::new()),
+                                        ty: unittype_creator(34),
+                                        pos: CodePlace::new(1, 34),
+                                    })
+                                ),
+                                (
+                                    ThirMatchType::RangeMatch {
+                                        begin: Some(&*thirarena.alloc(ThirNode::Expr {
+                                            expr: ThirExpr::Number(40),
+                                            ty: int_creator(8),
+                                            pos: CodePlace::new(1, 37),
+                                        })),
+                                        end: Some(&*thirarena.alloc(ThirNode::Expr {
+                                            expr: ThirExpr::Number(50),
+                                            ty: int_creator(8),
+                                            pos: CodePlace::new(1, 42),
+                                        })),
+                                        inclusive: true,
+                                        pos: CodePlace::new(1, 37),
+                                    },
+                                    &*thirarena.alloc(ThirNode::Expr {
+                                        expr: ThirExpr::Tuple(Vec::new()),
+                                        ty: unittype_creator(49),
+                                        pos: CodePlace::new(1, 49),
+                                    })
+                                ),
+                                (
+                                    ThirMatchType::AnyMatch(CodePlace::new(1, 52)),
+                                    &*thirarena.alloc(ThirNode::Expr {
+                                        expr: ThirExpr::Tuple(Vec::new()),
+                                        ty: unittype_creator(58),
+                                        pos: CodePlace::new(1, 58),
+                                    })
+                                )
+                            ]
+                        },
+                        ty: unittype_creator(20),
+                        pos: CodePlace::new(1, 1),
+                    })),
+                    pos: CodePlace::new(1, 1),
+                })],
+                Vec::new(),
                 vec![None]
             )
         );

@@ -2232,7 +2232,16 @@ fn parse_expr_group<'a, 'src>(
     tokens: &[Token<'src>],
 ) -> Result<(&'a Node<'a, 'src>, usize), Vec<(ParserError, CodePlace)>> {
     let mut errs: Vec<(ParserError, CodePlace)> = Vec::new();
-    let mut output = parse_expr(arena, tokens, 0);
+    let mut output = match tokens[0].toktype {
+        TokenType::RightParenthesis => Ok((
+            &*arena.alloc(Node::Expr(Expr::Tuple {
+                expr: Vec::new(),
+                pos: tokens[0].place,
+            })),
+            0,
+        )),
+        _ => parse_expr(arena, tokens, 0),
+    };
     let mut tok_prog = if output.is_err() {
         errs.extend(output.as_ref().unwrap_err().iter().copied());
         skip_next(tokens, &[TokenType::Comma, TokenType::RightCurlyBracket])
@@ -7106,6 +7115,23 @@ mod tests {
         assert_eq!(
             output.unwrap().0,
             arena.alloc(Node::Expr(Expr::Null(CodePlace::new(1, 1))))
+        );
+    }
+
+    #[test]
+    fn parse_unit_type_test() {
+        let arena = Arena::new();
+
+        let tokens = lexer(b"()").unwrap();
+
+        let output = parse_expr(&arena, &tokens, 0);
+
+        assert_eq!(
+            output.unwrap().0,
+            arena.alloc(Node::Expr(Expr::Tuple {
+                expr: Vec::new(),
+                pos: CodePlace::new(1, 2)
+            }))
         );
     }
 }
