@@ -145,6 +145,9 @@ fn main() {
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::OutOfBoundsInTuple { totalsize, index } => {
                     println!("Out of bounds in tuple at line {}. Total size: {}. Index: {}", e.1.line, totalsize, index);
                 },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::UnaryOperationOnUnsupportedType(ty) => {
+                    println!("UnaryOperationOnUnsupportedType at line {}. Type: {}.", e.1.line, ty);
+                },
             },
         });
         std::process::exit(1);

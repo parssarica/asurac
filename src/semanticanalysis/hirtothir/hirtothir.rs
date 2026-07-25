@@ -164,6 +164,8 @@ pub enum ThirExpr<'thir, 'src> {
         value: &'thir ThirNode<'thir, 'src>,
         attempts: Vec<(ThirAttemptType<'src>, &'thir ThirNode<'thir, 'src>)>,
     },
+    Unwrap(&'thir ThirNode<'thir, 'src>),
+    ErrUnwrap(&'thir ThirNode<'thir, 'src>),
     Return(&'thir ThirNode<'thir, 'src>),
     Panic(&'thir ThirNode<'thir, 'src>),
     Match {
@@ -282,6 +284,7 @@ pub enum HirToThirLoweringError<'src> {
         totalsize: usize,
         index: usize,
     },
+    UnaryOperationOnUnsupportedType(String),
 }
 
 fn lower_match<'thir, 'hir, 'sym, 'symhir, 'src>(
@@ -1055,8 +1058,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ty,
             )
         }
-        HirExpr::Unary { op, expr } => {
-            if op == "&" {
+        HirExpr::Unary { op, expr } => match op.as_str() {
+            "&" => {
                 let expr_lowered = lowerexpr(
                     arena,
                     tyarena,
@@ -1084,7 +1087,63 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 );
 
                 (ThirExpr::Reference(expr_lowered), ty)
-            } else {
+            }
+            "!" | "?" => {
+                let expr_lowered = lowerexpr(
+                    arena,
+                    tyarena,
+                    expr,
+                    symtable,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                    alreadylowered,
+                    None,
+                )?;
+                let expr_ty = match expr_lowered {
+                    ThirNode::Expr { ty, .. } => ty,
+                    _ => unreachable!(),
+                };
+                let is_err = op == "?";
+
+                let ty =
+                    expecttype!(
+                        expectedtype,
+                        match &expr_ty.tytype {
+                            ThirTypeKind::Optional(n) if !is_err => n,
+                            ThirTypeKind::Generic {
+                                genericname,
+                                generictype,
+                            } if *genericname == "result" => generictype
+                                .get(if is_err { 1 } else { 0 })
+                                .ok_or_else(|| vec![(
+                                    HirToThirLoweringError::UnaryOperationOnUnsupportedType(
+                                        format!("{:?}", expr_ty)
+                                    ),
+                                    *pos
+                                )])?,
+                            _ =>
+                                return Err(vec![(
+                                    HirToThirLoweringError::UnaryOperationOnUnsupportedType(
+                                        format!("{:?}", expr_ty)
+                                    ),
+                                    *pos
+                                )]),
+                        },
+                        *pos
+                    );
+
+                (
+                    if is_err {
+                        ThirExpr::ErrUnwrap(expr_lowered)
+                    } else {
+                        ThirExpr::Unwrap(expr_lowered)
+                    },
+                    ty,
+                )
+            }
+            _ => {
                 let lowered = lowerexpr(
                     arena,
                     tyarena,
@@ -1135,7 +1194,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     ty,
                 )
             }
-        }
+        },
         HirExpr::If {
             condition,
             then,
@@ -6391,6 +6450,7 @@ mod tests {
             )
         );
     }
+
     #[test]
     fn lower_to_thir_test40() {
         let tokens =
@@ -6523,6 +6583,74 @@ mod tests {
                     pos: CodePlace::new(1, 1),
                 })],
                 Vec::new(),
+                vec![None]
+            )
+        );
+    }
+
+    #[test]
+    fn lower_to_thir_test41() {
+        let tokens = lexer(b"const x: i32?; !x;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let intty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 10),
+        });
+        let varty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Optional(intty),
+            pos: CodePlace::new(1, 10),
+        });
+        let vardecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "x",
+                vartype: varty,
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    vardecl,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::Unwrap(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 17),
+                            })),
+                            ty: intty,
+                            pos: CodePlace::new(1, 16),
+                        })),
+                        pos: CodePlace::new(1, 16),
+                    })
+                ],
+                vec![Some(vardecl)],
                 vec![None]
             )
         );
