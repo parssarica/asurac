@@ -1,4 +1,4 @@
-use crate::parser::parser::{Expr, Node, Stmt};
+use crate::parser::parser::{AttemptType, Expr, Node, Stmt};
 use crate::CodePlace;
 
 #[derive(Debug, PartialEq, Clone)]
@@ -24,6 +24,7 @@ pub struct Scope {
 #[derive(Debug, PartialEq, Clone)]
 pub enum SymbolKind {
     ForeachLoop,
+    Attempt,
     Function,
     Overload,
     Parameter,
@@ -341,6 +342,41 @@ pub fn gensymtable<'a, 'src>(
                     Some(Err(e)) => errs.push(e),
                     _ => (),
                 },
+                Node::Expr(Expr::Attempt { attempts, .. }) => {
+                    for attempt in attempts {
+                        match attempt.0 {
+                            AttemptType::ValueMatch(Some(name))
+                            | AttemptType::FailMatch(Some(name)) => {
+                                let scopeid = ScopeId {
+                                    scopenum: scopes.len() + 1,
+                                    isglobal: false,
+                                };
+                                let sym = Symbol {
+                                    kind: SymbolKind::Attempt,
+                                    id: definitions.len(),
+                                    name: name.to_string(),
+                                    scopeid: scopeid.clone(),
+                                };
+                                if scopes.len() == 0 {
+                                    globalscopesyms.push(Symbol {
+                                        scopeid: ScopeId {
+                                            scopenum: 0,
+                                            isglobal: true,
+                                        },
+                                        ..sym
+                                    });
+                                } else {
+                                    symboltable.push(Scope {
+                                        scopeid: scopeid,
+                                        symbols: vec![sym],
+                                    });
+                                }
+                                definitions.push(Some(n));
+                            }
+                            _ => (),
+                        }
+                    }
+                }
                 _ => (),
             },
             &mut |_, _, _| true,
@@ -1185,6 +1221,52 @@ mod tests {
                         _ => unreachable!(),
                     }
                 ]
+            )
+        );
+    }
+
+    #[test]
+    fn gensymtable_test13() {
+        let arena = Arena::new();
+        let tokens = lexer(b"attempt (x) { value(n) => (), fail(e) => (), }").unwrap();
+        let asts = parse(&arena, &tokens).unwrap();
+        let symtable = gensymtable(&asts);
+        let scopeid1 = ScopeId {
+            scopenum: 0,
+            isglobal: true,
+        };
+
+        assert_eq!(
+            symtable.unwrap(),
+            (
+                vec![Scope {
+                    scopeid: scopeid1.clone(),
+                    symbols: vec![
+                        Symbol {
+                            kind: SymbolKind::Attempt,
+                            id: 0,
+                            name: "n".to_string(),
+                            scopeid: scopeid1.clone(),
+                        },
+                        Symbol {
+                            kind: SymbolKind::Attempt,
+                            id: 1,
+                            name: "e".to_string(),
+                            scopeid: scopeid1,
+                        }
+                    ],
+                },],
+                vec![
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::ExprStmt { stmt, .. }) => *stmt,
+                        _ => unreachable!(),
+                    }),
+                    Some(match asts[0] {
+                        Node::Stmt(Stmt::ExprStmt { stmt, .. }) => *stmt,
+                        _ => unreachable!(),
+                    })
+                ],
+                vec![None,]
             )
         );
     }
