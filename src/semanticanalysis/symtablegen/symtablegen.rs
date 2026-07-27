@@ -357,24 +357,15 @@ pub fn gensymtable<'a, 'src>(
                                     name: name.to_string(),
                                     scopeid: scopeid.clone(),
                                 };
-                                if scopes.len() == 0 {
-                                    globalscopesyms.push(Symbol {
-                                        scopeid: ScopeId {
-                                            scopenum: 0,
-                                            isglobal: true,
-                                        },
-                                        ..sym
-                                    });
-                                } else {
-                                    symboltable.push(Scope {
-                                        scopeid: scopeid,
-                                        symbols: vec![sym],
-                                    });
-                                }
+                                symboltable.push(Scope {
+                                    scopeid: scopeid,
+                                    symbols: vec![sym],
+                                });
                                 definitions.push(Some(n));
                             }
                             _ => (),
                         }
+                        scopes.push(Some(n));
                     }
                 }
                 _ => (),
@@ -1235,38 +1226,48 @@ mod tests {
             scopenum: 0,
             isglobal: true,
         };
+        let scopeid2 = ScopeId {
+            scopenum: 1,
+            isglobal: false,
+        };
+        let scopeid3 = ScopeId {
+            scopenum: 2,
+            isglobal: false,
+        };
+        let attempt = Some(match asts[0] {
+            Node::Stmt(Stmt::ExprStmt { stmt, .. }) => *stmt,
+            _ => unreachable!(),
+        });
 
         assert_eq!(
             symtable.unwrap(),
             (
-                vec![Scope {
-                    scopeid: scopeid1.clone(),
-                    symbols: vec![
-                        Symbol {
+                vec![
+                    Scope {
+                        scopeid: scopeid1.clone(),
+                        symbols: Vec::new(),
+                    },
+                    Scope {
+                        scopeid: scopeid2.clone(),
+                        symbols: vec![Symbol {
                             kind: SymbolKind::Attempt,
                             id: 0,
                             name: "n".to_string(),
-                            scopeid: scopeid1.clone(),
-                        },
-                        Symbol {
+                            scopeid: scopeid2.clone(),
+                        }],
+                    },
+                    Scope {
+                        scopeid: scopeid3.clone(),
+                        symbols: vec![Symbol {
                             kind: SymbolKind::Attempt,
                             id: 1,
                             name: "e".to_string(),
-                            scopeid: scopeid1,
-                        }
-                    ],
-                },],
-                vec![
-                    Some(match asts[0] {
-                        Node::Stmt(Stmt::ExprStmt { stmt, .. }) => *stmt,
-                        _ => unreachable!(),
-                    }),
-                    Some(match asts[0] {
-                        Node::Stmt(Stmt::ExprStmt { stmt, .. }) => *stmt,
-                        _ => unreachable!(),
-                    })
+                            scopeid: scopeid3.clone(),
+                        }],
+                    }
                 ],
-                vec![None,]
+                vec![attempt, attempt,],
+                vec![None, attempt, attempt]
             )
         );
     }

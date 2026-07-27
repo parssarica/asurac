@@ -4859,29 +4859,30 @@ mod tests {
             },
             pos: CodePlace::new(1, 1),
         });
+        let attempt = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Attempt {
+                value: &*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Variable(0),
+                    pos: CodePlace::new(1, 28),
+                }),
+                attempts: vec![
+                    (HirAttemptType::ValueMatch(Some("s")), scope1),
+                    (HirAttemptType::NullMatch, scope2),
+                    (HirAttemptType::AnyMatch, scope3),
+                ],
+            },
+            pos: CodePlace::new(1, 19),
+        });
         let correcthir = (
             vec![
                 vardecl,
                 &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Attempt {
-                            value: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Variable(0),
-                                pos: CodePlace::new(1, 28),
-                            }),
-                            attempts: vec![
-                                (HirAttemptType::ValueMatch(Some("s")), scope1),
-                                (HirAttemptType::NullMatch, scope2),
-                                (HirAttemptType::AnyMatch, scope3),
-                            ],
-                        },
-                        pos: CodePlace::new(1, 19),
-                    })),
+                    stmt: HirStmt::ExprStmt(attempt),
                     pos: CodePlace::new(1, 19),
                 }),
             ],
-            vec![Some(vardecl)],
-            vec![None, Some(scope1), Some(scope2), Some(scope3)],
+            vec![Some(vardecl), Some(attempt)],
+            vec![None, Some(attempt), Some(attempt), Some(attempt), Some(scope1), Some(scope2), Some(scope3)],
         );
         let hir = asttohir(
             &hirarena,
@@ -5251,25 +5252,26 @@ mod tests {
             },
             pos: CodePlace::new(1, 1),
         });
+        let attempt = &*hirarena.alloc(HirNode::Expr {
+            expr: HirExpr::Attempt {
+                value: &*hirarena.alloc(HirNode::Expr {
+                    expr: HirExpr::Variable(0),
+                    pos: CodePlace::new(1, 28),
+                }),
+                attempts: vec![(HirAttemptType::FailMatch(Some("s")), scope1)],
+            },
+            pos: CodePlace::new(1, 19),
+        });
         let correcthir = (
             vec![
                 vardecl,
                 &*hirarena.alloc(HirNode::Stmt {
-                    stmt: HirStmt::ExprStmt(&*hirarena.alloc(HirNode::Expr {
-                        expr: HirExpr::Attempt {
-                            value: &*hirarena.alloc(HirNode::Expr {
-                                expr: HirExpr::Variable(0),
-                                pos: CodePlace::new(1, 28),
-                            }),
-                            attempts: vec![(HirAttemptType::FailMatch(Some("s")), scope1)],
-                        },
-                        pos: CodePlace::new(1, 19),
-                    })),
+                    stmt: HirStmt::ExprStmt(attempt),
                     pos: CodePlace::new(1, 19),
                 }),
             ],
-            vec![Some(vardecl)],
-            vec![None, Some(scope1)],
+            vec![Some(vardecl), Some(attempt)],
+            vec![None, Some(attempt), Some(scope1)],
         );
         let hir = asttohir(
             &hirarena,
