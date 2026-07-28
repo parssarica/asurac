@@ -6655,4 +6655,79 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn lower_to_thir_test42() {
+        let tokens = lexer(b"const x: result<i32, string>; ?x;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let intty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 17),
+        });
+        let strty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("string"),
+            pos: CodePlace::new(1, 22),
+        });
+        let varty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Generic {
+                genericname: "result",
+                generictype: vec![intty, strty],
+            },
+            pos: CodePlace::new(1, 10),
+        });
+        let vardecl = &*thirarena.alloc(ThirNode::Stmt {
+            stmt: ThirStmt::Const {
+                name: "x",
+                vartype: varty,
+                value: None,
+                ispublic: false,
+            },
+            pos: CodePlace::new(1, 1),
+        });
+
+        assert_eq!(
+            thir,
+            (
+                vec![
+                    vardecl,
+                    &*thirarena.alloc(ThirNode::Stmt {
+                        stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                            expr: ThirExpr::ErrUnwrap(&*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Variable(0),
+                                ty: varty,
+                                pos: CodePlace::new(1, 32),
+                            })),
+                            ty: strty,
+                            pos: CodePlace::new(1, 31),
+                        })),
+                        pos: CodePlace::new(1, 31),
+                    })
+                ],
+                vec![Some(vardecl)],
+                vec![None]
+            )
+        );
+    }
 }
