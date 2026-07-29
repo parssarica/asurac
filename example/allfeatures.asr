@@ -23,8 +23,8 @@ fn main() -> i32 {
     // --- 1. OPTIONAL & RESULT BUILT-IN METHODS ---
     const state_opt: util.State? = util.get_initial_state(true);
     
-    // Using .is_some() and .is_null() on an Optional type
-    if (state_opt.is_some()) {
+    // Using .is_value() and .is_null() on an Optional type
+    if (state_opt.is_value()) {
         println("The optional has a value inside!");
     }
     if (state_opt.is_null()) {
@@ -33,11 +33,11 @@ fn main() -> i32 {
 
     const registry_res: result<Container<string>*, i32> = process_registry(-5);
 
-    // Using .is_fail() and .is_ok() on a Result type
+    // Using .is_fail() and .is_value() on a Result type
     if (registry_res.is_fail()) {
         println("Registry processing failed safely.");
     }
-    if (registry_res.is_ok()) {
+    if (registry_res.is_value()) {
         println("This won't print because we passed a negative ID.");
     }
 
