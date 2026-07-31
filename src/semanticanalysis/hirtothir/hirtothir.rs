@@ -2519,6 +2519,14 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     pos: *pos,
                 });
                 thirscopes[symid + i] = Some(body);
+                lowersidetables(
+                    attempt.1,
+                    body,
+                    definitions,
+                    scopes,
+                    thirdefinitions,
+                    thirscopes,
+                );
                 attempts_lowered.push((cond, body));
             }
 
@@ -7135,7 +7143,7 @@ mod tests {
                     }),
                 ],
                 vec![Some(vardecl), Some(vardecl2)],
-                vec![None, Some(then), Some(then2), None]
+                vec![None, Some(then), Some(then2), Some(then2)]
             )
         );
     }
