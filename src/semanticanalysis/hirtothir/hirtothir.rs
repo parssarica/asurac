@@ -2358,6 +2358,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             });
 
             let mut attempttys: Vec<&'thir ThirType<'thir, 'src>> = Vec::new();
+            let mut def_count = 0;
 
             for (i, attempt) in attempts.iter().enumerate() {
                 let cond_method_name = match attempt.0 {
@@ -2443,7 +2444,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 }
 
                 if stmts.len() > 0 {
-                    thirdefinitions[symid + i] = Some(stmts[0]);
+                    thirdefinitions[symid + def_count] = Some(stmts[0]);
+                    def_count += 1;
                 }
 
                 match attempt.1 {
@@ -7178,11 +7180,15 @@ mod tests {
         .unwrap();
         let intty = &*thirtypearena.alloc(ThirType {
             tytype: ThirTypeKind::Normal("i32"),
-            pos: CodePlace::new(1, 10),
+            pos: CodePlace::new(1, 17),
         });
         let intty2 = &*thirtypearena.alloc(ThirType {
             tytype: ThirTypeKind::Normal("u64"),
-            pos: CodePlace::new(1, 59),
+            pos: CodePlace::new(1, 22),
+        });
+        let intty3 = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 53),
         });
         let varty = &*thirtypearena.alloc(ThirType {
             tytype: ThirTypeKind::Generic {
@@ -7203,27 +7209,27 @@ mod tests {
         let vardecl2 = &*thirarena.alloc(ThirNode::Stmt {
             stmt: ThirStmt::Const {
                 name: "e",
-                vartype: intty2,
+                vartype: intty,
                 value: Some(&*thirarena.alloc(ThirNode::Expr {
                     expr: ThirExpr::ErrUnwrap(&*thirarena.alloc(ThirNode::Expr {
                         expr: ThirExpr::Variable(0),
                         ty: varty,
-                        pos: CodePlace::new(1, 24),
+                        pos: CodePlace::new(1, 36),
                     })),
                     ty: intty,
-                    pos: CodePlace::new(1, 16),
+                    pos: CodePlace::new(1, 28),
                 })),
                 ispublic: false,
             },
-            pos: CodePlace::new(1, 16),
+            pos: CodePlace::new(1, 28),
         });
         let then = &*thirarena.alloc(ThirNode::Expr {
             expr: ThirExpr::Block(vec![&*thirarena.alloc(ThirNode::Stmt {
                 stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
                     expr: ThirExpr::Yield(&*thirarena.alloc(ThirNode::Expr {
                         expr: ThirExpr::Number(5),
-                        ty: intty,
-                        pos: CodePlace::new(1, 59),
+                        ty: intty3,
+                        pos: CodePlace::new(1, 53),
                     })),
                     ty: &*thirtypearena.alloc(ThirType {
                         tytype: ThirTypeKind::Never,
@@ -7233,8 +7239,8 @@ mod tests {
                 })),
                 pos: CodePlace::new(1, 53),
             })]),
-            ty: intty2,
-            pos: CodePlace::new(1, 16),
+            ty: intty3,
+            pos: CodePlace::new(1, 28),
         });
         let then2 = &*thirarena.alloc(ThirNode::Expr {
             expr: ThirExpr::Block(vec![
@@ -7244,21 +7250,21 @@ mod tests {
                         expr: ThirExpr::Yield(&*thirarena.alloc(ThirNode::Expr {
                             expr: ThirExpr::Variable(1),
                             ty: intty,
-                            pos: CodePlace::new(1, 41),
+                            pos: CodePlace::new(1, 67),
                         })),
                         ty: &*thirtypearena.alloc(ThirType {
                             tytype: ThirTypeKind::Never,
-                            pos: CodePlace::new(1, 41),
+                            pos: CodePlace::new(1, 67),
                         }),
-                        pos: CodePlace::new(1, 41),
+                        pos: CodePlace::new(1, 67),
                     })),
-                    pos: CodePlace::new(1, 41),
+                    pos: CodePlace::new(1, 67),
                 }),
             ]),
             ty: intty,
-            pos: CodePlace::new(1, 16),
+            pos: CodePlace::new(1, 28),
         });
-        let cond_maker = |name| {
+        let cond_maker = |name, pos1, pos2| {
             &*thirarena.alloc(ThirNode::Expr {
                 expr: ThirExpr::Call {
                     func: &*thirarena.alloc(ThirNode::Expr {
@@ -7266,7 +7272,7 @@ mod tests {
                             obj: &*thirarena.alloc(ThirNode::Expr {
                                 expr: ThirExpr::Variable(0),
                                 ty: varty,
-                                pos: CodePlace::new(1, 24),
+                                pos: CodePlace::new(1, pos1),
                             }),
                             field: name,
                             dereferencing: false,
@@ -7275,21 +7281,21 @@ mod tests {
                             tytype: ThirTypeKind::FunctionPointer {
                                 returntype: &*thirtypearena.alloc(ThirType {
                                     tytype: ThirTypeKind::Normal("bool"),
-                                    pos: CodePlace::new(1, 16),
+                                    pos: CodePlace::new(1, pos2),
                                 }),
                                 parameters: Vec::new(),
                             },
-                            pos: CodePlace::new(1, 16),
+                            pos: CodePlace::new(1, pos2),
                         }),
-                        pos: CodePlace::new(1, 16),
+                        pos: CodePlace::new(1, pos2),
                     }),
                     args: Vec::new(),
                 },
                 ty: &*thirtypearena.alloc(ThirType {
                     tytype: ThirTypeKind::Normal("bool"),
-                    pos: CodePlace::new(1, 16),
+                    pos: CodePlace::new(1, pos2),
                 }),
-                pos: CodePlace::new(1, 16),
+                pos: CodePlace::new(1, pos2),
             })
         };
 
@@ -7301,22 +7307,22 @@ mod tests {
                     &*thirarena.alloc(ThirNode::Stmt {
                         stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
                             expr: ThirExpr::If {
-                                condition: cond_maker("is_value"),
+                                condition: cond_maker("is_value", 36, 28),
                                 then: then,
                                 elsebranch: Some(&*thirarena.alloc(ThirNode::Expr {
                                     expr: ThirExpr::If {
-                                        condition: cond_maker("is_fail"),
+                                        condition: cond_maker("is_fail", 36, 28),
                                         then: then2,
                                         elsebranch: None,
                                     },
-                                    ty: intty,
-                                    pos: CodePlace::new(1, 16),
+                                    ty: intty3,
+                                    pos: CodePlace::new(1, 28),
                                 })),
                             },
-                            ty: intty,
-                            pos: CodePlace::new(1, 16),
+                            ty: intty3,
+                            pos: CodePlace::new(1, 28),
                         })),
-                        pos: CodePlace::new(1, 16),
+                        pos: CodePlace::new(1, 28),
                     }),
                 ],
                 vec![Some(vardecl), Some(vardecl2)],
