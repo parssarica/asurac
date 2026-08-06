@@ -1505,9 +1505,13 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         )])
                     }
                 };
-                let def = thirdefinitions
-                    .iter()
-                    .find(|x| std::ptr::eq(x.unwrap(), fnc_lowered)); // TODO: Make this work. fnc_lowered is ThirExpr::Variable, so it doesn't match any definition entry.
+                let def = match fnc_lowered {
+                    ThirNode::Expr {
+                        expr: ThirExpr::Variable(n),
+                        ..
+                    } => Some(thirdefinitions[*n]),
+                    _ => None,
+                };
                 let lowered = match def {
                     Some(Some(d)) => d,
                     _ => {
@@ -3071,9 +3075,9 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                     _ => unreachable!(),
                 };
 
-                // TODO: Change to recursive logic with traversal function
+                let mut errmsg: Option<Vec<(HirToThirLoweringError<'src>, CodePlace)>> = None;
                 for stmt in body_stmts {
-                    match stmt {
+                    stmt.travel(&mut |node| match node {
                         ThirNode::Stmt {
                             stmt:
                                 ThirStmt::ExprStmt(ThirNode::Expr {
@@ -3090,16 +3094,19 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                             if (!returned_value.coerces_with(returntype_lowered))
                                 && (!returntype_lowered.coerces_with(returned_value))
                             {
-                                return Err(vec![(
+                                errmsg = Some(vec![(
                                     HirToThirLoweringError::TypeMismatch {
                                         expected: format!("{:?}", returntype_lowered),
                                         found: format!("{:?}", returned_value),
                                     },
                                     *returnpos,
-                                )]);
+                                )])
                             }
                         }
-                        _ => unreachable!(),
+                        _ => (),
+                    });
+                    if let Some(n) = errmsg {
+                        return Err(n);
                     }
                 }
 
