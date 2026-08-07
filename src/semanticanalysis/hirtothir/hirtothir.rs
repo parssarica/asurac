@@ -204,6 +204,7 @@ pub enum ThirTypeKind<'thir, 'src> {
         returntype: &'thir ThirType<'thir, 'src>,
         parameters: Vec<&'thir ThirType<'thir, 'src>>,
     },
+    GenericTypeNum(Vec<&'thir ThirType<'thir, 'src>>),
     Unit,
     Never,
 }
@@ -919,11 +920,60 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         }
                     };
 
+                    let mut symname: &str = "";
+
                     match node {
                         ThirNode::Stmt {
                             stmt: ThirStmt::Const { vartype, .. } | ThirStmt::Mut { vartype, .. },
                             ..
                         } => vartype,
+                        ThirNode::Stmt {
+                            stmt:
+                                ThirStmt::FunctionDefinition {
+                                    arguments,
+                                    generics,
+                                    ..
+                                },
+                            ..
+                        } if {
+                            'scopeloop: for scope in symtable {
+                                for scopesym in &scope.symbols {
+                                    if scopesym.id == *n {
+                                        symname = &scopesym.name;
+                                        break 'scopeloop;
+                                    }
+                                }
+                            }
+
+                            symname.len() != 0
+                        } =>
+                        {
+                            let mut ty: Option<&'thir ThirType<'thir, 'src>> = None;
+                            for arg in arguments {
+                                if arg.0 == symname {
+                                    let argtyname = match arg.1.tytype {
+                                        ThirTypeKind::Normal(n) => n,
+                                        _ => continue,
+                                    };
+                                    for generic in generics {
+                                        if generic.0 == argtyname {
+                                            ty = Some(&*tyarena.alloc(ThirType {
+                                                tytype: ThirTypeKind::GenericTypeNum(
+                                                    generic.1.clone(),
+                                                ),
+                                                pos: *pos,
+                                            }));
+                                        }
+                                    }
+
+                                    if ty.is_none() {
+                                        ty = Some(arg.1);
+                                    }
+                                }
+                            }
+
+                            &*(ty.unwrap())
+                        }
                         ThirNode::Stmt {
                             stmt:
                                 ThirStmt::FunctionDefinition {
@@ -3067,30 +3117,29 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                     alreadylowered,
                     None,
                 )?;
-                let body_stmts = match body_lowered {
+                let (body_stmts, bodypos) = match body_lowered {
                     ThirNode::Expr {
                         expr: ThirExpr::Block(stmts),
+                        pos: bodypos,
                         ..
-                    } => stmts,
+                    } => (stmts, bodypos),
                     _ => unreachable!(),
                 };
 
                 let mut errmsg: Option<Vec<(HirToThirLoweringError<'src>, CodePlace)>> = None;
+                let mut body_return_found: bool = false;
                 for stmt in body_stmts {
                     stmt.travel(&mut |node| match node {
-                        ThirNode::Stmt {
-                            stmt:
-                                ThirStmt::ExprStmt(ThirNode::Expr {
-                                    expr:
-                                        ThirExpr::Return(ThirNode::Expr {
-                                            ty: returned_value,
-                                            pos: returnpos,
-                                            ..
-                                        }),
+                        ThirNode::Expr {
+                            expr:
+                                ThirExpr::Return(ThirNode::Expr {
+                                    ty: returned_value,
+                                    pos: returnpos,
                                     ..
                                 }),
                             ..
                         } => {
+                            body_return_found = true;
                             if (!returned_value.coerces_with(returntype_lowered))
                                 && (!returntype_lowered.coerces_with(returned_value))
                             {
@@ -3108,6 +3157,22 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                     if let Some(n) = errmsg {
                         return Err(n);
                     }
+                }
+
+                if !body_return_found {
+                    return Err(vec![(
+                        HirToThirLoweringError::TypeMismatch {
+                            expected: format!("{:?}", returntype_lowered),
+                            found: format!(
+                                "{:?}",
+                                &*tyarena.alloc(ThirType {
+                                    tytype: ThirTypeKind::Unit,
+                                    pos: *bodypos,
+                                })
+                            ),
+                        },
+                        *bodypos,
+                    )]);
                 }
 
                 let generics_lowered = {

@@ -68,6 +68,14 @@ impl<'thir, 'src> PartialEq for ThirType<'thir, 'src> {
                 }
                 _ => false,
             },
+            ThirTypeKind::GenericTypeNum(n) => match other {
+                ThirTypeKind::GenericTypeNum(l)
+                    if n.len() == l.len() && n.iter().all(|x| l.contains(x)) =>
+                {
+                    true
+                }
+                _ => false,
+            },
             ThirTypeKind::Unit => matches!(other, ThirTypeKind::Unit),
             ThirTypeKind::Never => matches!(other, ThirTypeKind::Never),
         }
