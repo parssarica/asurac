@@ -2736,7 +2736,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirdefinitions,
                     hirscopes,
                     lowercontinueto,
-                    level,
+                    level + 1,
                 )
                 .inspect_err(|e| errs.extend(e))
                 .unwrap_or_else(|_| HirType::Normal {
@@ -2756,7 +2756,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                                 hirdefinitions,
                                 hirscopes,
                                 lowercontinueto,
-                                level,
+                                level + 1,
                             )
                             .inspect_err(|e| errs.extend(e))
                             .unwrap_or_else(|_| HirType::Normal {
@@ -2779,7 +2779,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                             hirdefinitions,
                             hirscopes,
                             lowercontinueto,
-                            level,
+                            level + 1,
                         )
                         .inspect_err(|e| errs.extend(e))
                         .unwrap_or_else(|_| HirType::Normal {
@@ -2798,7 +2798,7 @@ fn lowertohir<'ast, 'hir, 'src, 'sym, 'symhir>(
                     hirdefinitions,
                     hirscopes,
                     lowercontinueto,
-                    level,
+                    level + 1,
                 )
                 .inspect_err(|e| errs.extend(e))
                 .unwrap_or_else(|_| {

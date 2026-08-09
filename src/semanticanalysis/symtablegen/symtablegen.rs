@@ -315,13 +315,13 @@ pub fn gensymtable<'a, 'src>(
                                     };
 
                                     for arg in args {
-                                        definitions.push(Some(n));
                                         parameters.push(Symbol {
                                             kind: SymbolKind::Parameter,
                                             id: definitions.len(),
                                             name: arg.0.to_string(),
                                             scopeid: scopeid.clone(),
                                         });
+                                        definitions.push(Some(n));
                                     }
 
                                     parameters

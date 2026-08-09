@@ -68,9 +68,9 @@ impl<'thir, 'src> PartialEq for ThirType<'thir, 'src> {
                 }
                 _ => false,
             },
-            ThirTypeKind::GenericTypeNum(n) => match other {
-                ThirTypeKind::GenericTypeNum(l)
-                    if n.len() == l.len() && n.iter().all(|x| l.contains(x)) =>
+            ThirTypeKind::GenericTypeNum { id, limits: n } => match other {
+                ThirTypeKind::GenericTypeNum { id: id2, limits: l }
+                    if n.len() == l.len() && n.iter().all(|x| l.contains(x)) && id == id2 =>
                 {
                     true
                 }
@@ -185,6 +185,10 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
             }
             _ => false,
         }
+    }
+
+    pub fn is_unit(&self) -> bool {
+        self.tytype == ThirTypeKind::Unit
     }
 
     pub fn coerces_with(&self, other: &Self) -> bool {
@@ -703,5 +707,6 @@ mod tests {
 
         assert!(ty != ty2);
         assert!(ty2 != ty);
+        assert!(ty.is_unit());
     }
 }
