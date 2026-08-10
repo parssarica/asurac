@@ -5413,12 +5413,29 @@ mod tests {
             pos: CodePlace::new(1, 28),
         });
         let overloadbody = &*thirarena.alloc(ThirNode::Expr {
-            expr: ThirExpr::Block(Vec::new()),
+            expr: ThirExpr::Block(vec![&*thirarena.alloc(ThirNode::Stmt {
+                stmt: ThirStmt::ExprStmt(&*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Return(&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Variable(5),
+                        ty: &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("X"),
+                            pos: CodePlace::new(1, 72),
+                        }),
+                        pos: CodePlace::new(1, 89),
+                    })),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Never,
+                        pos: CodePlace::new(1, 82),
+                    }),
+                    pos: CodePlace::new(1, 82),
+                })),
+                pos: CodePlace::new(1, 82),
+            })]),
             ty: &*thirtypearena.alloc(ThirType {
                 tytype: ThirTypeKind::Unit,
-                pos: CodePlace::new(1, 81),
+                pos: CodePlace::new(1, 82),
             }),
-            pos: CodePlace::new(1, 81),
+            pos: CodePlace::new(1, 82),
         });
         let overloaddecl = &*thirarena.alloc(ThirNode::Stmt {
             stmt: ThirStmt::Overload {
