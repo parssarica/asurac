@@ -136,6 +136,7 @@ pub fn gensymtable<'a, 'src>(
                         scopenum: scopes.len() + 1,
                         isglobal: false,
                     };
+                    let mut newsyms: Vec<Scope> = Vec::new();
                     scopes.push(Some(n));
                     let symbols = {
                         let mut syms: Vec<Symbol> = Vec::new();
@@ -148,8 +149,11 @@ pub fn gensymtable<'a, 'src>(
                                                 scopenum: scopes.len() + 1,
                                                 isglobal: false,
                                             };
-                                            scopes.push(Some(n));
-                                            symboltable.push(Scope {
+                                            scopes.push(Some(match sym {
+                                                Node::Stmt(Stmt::Foreach { body, .. }) => body,
+                                                _ => unreachable!(),
+                                            }));
+                                            newsyms.push(Scope {
                                                 scopeid: scopeid.clone(),
                                                 symbols: vec![Symbol {
                                                     kind: SymbolKind::ForeachLoop,
@@ -174,6 +178,7 @@ pub fn gensymtable<'a, 'src>(
                         scopeid: scopeid.clone(),
                         symbols: symbols,
                     });
+                    symboltable.extend(newsyms);
                 }
                 _ if level == 0 => match gensym(
                     n,
