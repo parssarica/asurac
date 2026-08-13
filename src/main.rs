@@ -146,7 +146,10 @@ fn main() {
                     println!("Out of bounds in tuple at line {}. Total size: {}. Index: {}", e.1.line, totalsize, index);
                 },
                 asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::UnaryOperationOnUnsupportedType(ty) => {
-                    println!("UnaryOperationOnUnsupportedType at line {}. Type: {}.", e.1.line, ty);
+                    println!("Unary operation on unsupported type at line {}. Type: {}.", e.1.line, ty);
+                },
+                asurac::semanticanalysis::hirtothir::hirtothir::HirToThirLoweringError::EnumWithNonIntegerType => {
+                    println!("Enum with non integer type at line {}.", e.1.line);
                 },
             },
         });
