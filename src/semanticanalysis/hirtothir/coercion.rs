@@ -33,8 +33,28 @@ impl<'thir, 'src> PartialEq for ThirType<'thir, 'src> {
                 }
                 _ => false,
             },
-            ThirTypeKind::Array { arrtype, .. } => match other {
-                ThirTypeKind::Array { arrtype: t, .. } if arrtype.eq(t) => true,
+            ThirTypeKind::Array { arrtype, size } => match other {
+                ThirTypeKind::Array {
+                    arrtype: t,
+                    size: s,
+                } if arrtype.eq(t) && {
+                    match (size, s) {
+                        (Some(s1), Some(s2)) => {
+                            let s1_evaled = s1.eval();
+                            let s2_evaled = s2.eval();
+
+                            match (s1_evaled, s2_evaled) {
+                                (Some(n1), Some(n2)) => n1 == n2,
+                                _ => false,
+                            }
+                        }
+                        (None, None) => true,
+                        _ => false,
+                    }
+                } =>
+                {
+                    true
+                }
                 _ => false,
             },
             ThirTypeKind::Slice(ty) => match other {
@@ -194,6 +214,8 @@ impl<'thir, 'src> ThirType<'thir, 'src> {
     pub fn coerces_with(&self, other: &Self) -> bool {
         (self.tytype == other.tytype)
             || (self.is_number() && other.is_number())
+            || (self.is_number() && other.is_floating_point())
+            || (self.is_floating_point() && other.is_number())
             || (other.is_slice() && self.is_array())
             || (other.is_slice() && self.is_string() && (other.is_slice_type("u8")))
             || (other.is_slice()

@@ -410,6 +410,27 @@ impl<'thir, 'src> ThirNode<'thir, 'src> {
             },
         }
     }
+
+    pub fn eval(&self) -> Option<f64> {
+        match self {
+            ThirNode::Expr { expr, .. } => match expr {
+                ThirExpr::Number(n) => Some(*n as f64),
+                ThirExpr::FloatingPoint(n) => Some(*n),
+                ThirExpr::CharLiteral(n) => Some(*n as f64),
+                ThirExpr::Binary { op, left, right } => match op.as_str() {
+                    "+" => Some(left.eval()? + right.eval()?),
+                    "-" => Some(left.eval()? - right.eval()?),
+                    "*" => Some(left.eval()? * right.eval()?),
+                    "/" => Some(left.eval()? / right.eval()?),
+                    "%" => Some(left.eval()? % right.eval()?),
+                    _ => None,
+                },
+                ThirExpr::Unary { op, expr } if op == "-" => Some(-expr.eval()?),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 fn lower_match<'thir, 'hir, 'sym, 'symhir, 'src>(
@@ -8098,5 +8119,89 @@ mod tests {
             .sum();
 
         assert_eq!(num_nodes, 8);
+    }
+
+    #[test]
+    fn lower_to_thir_test46() {
+        let tokens = lexer(b"1 + 1.2 + 'n' + -5;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = match hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap()
+        .0[0]
+        {
+            ThirNode::Stmt {
+                stmt: ThirStmt::ExprStmt(expr),
+                ..
+            } => expr,
+            _ => panic!("Haven't seen an expression statement"),
+        };
+
+        let evaled = thir.eval().unwrap();
+
+        assert_eq!(evaled, 107.2);
+    }
+
+    #[test]
+    fn lower_to_thir_test47() {
+        let tokens = lexer(b"const x: [1 + 2]u8; const y: [2 + 2 - 1]u8;").unwrap();
+        let astarena = Arena::new();
+        let asts = parse(&astarena, &tokens).unwrap();
+        let (mut symtable, mut definitions, mut scopetable) = gensymtable(&asts).unwrap();
+        let hirarena = Arena::new();
+        let (hir, hirdefinitions, hirscopes) = asttohir(
+            &hirarena,
+            &asts,
+            &mut symtable,
+            &mut definitions,
+            &mut scopetable,
+        )
+        .unwrap();
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let thir = hirtothir(
+            &thirarena,
+            &thirtypearena,
+            &hir,
+            &symtable,
+            &hirdefinitions,
+            &hirscopes,
+        )
+        .unwrap();
+        let ty1 = match thir.0[0] {
+            ThirNode::Stmt {
+                stmt: ThirStmt::Const { vartype, .. },
+                ..
+            } => vartype,
+            _ => unreachable!(),
+        };
+        let ty2 = match thir.0[1] {
+            ThirNode::Stmt {
+                stmt: ThirStmt::Const { vartype, .. },
+                ..
+            } => vartype,
+            _ => unreachable!(),
+        };
+
+        assert!(ty1 == ty2);
     }
 }
