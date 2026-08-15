@@ -34,7 +34,7 @@ pub enum SymbolKind {
     Mut,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Hash, Debug, PartialEq, Eq)]
 pub enum SymbolTableError {
     FunctionDeclInScope,
     StructDeclInScope,

@@ -33,7 +33,7 @@ pub enum TokenType<'src> {
     Undefined,
 }
 
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Hash, Debug, PartialEq, Clone, Copy, Eq)]
 pub enum LexerError {
     InvalidToken,
     UnclosedStringLiteral,

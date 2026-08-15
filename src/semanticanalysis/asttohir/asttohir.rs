@@ -223,7 +223,7 @@ pub enum HirAttemptType<'src> {
     AnyMatch,
 }
 
-#[derive(PartialEq, Debug, Clone, Copy)]
+#[derive(Hash, PartialEq, Debug, Clone, Copy, Eq)]
 pub enum AstToHirLoweringError<'src> {
     SymbolNotFound(&'src str),
 }

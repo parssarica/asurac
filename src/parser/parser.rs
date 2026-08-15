@@ -320,7 +320,7 @@ pub enum Type<'a, 'src> {
     Never(CodePlace),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Hash, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParserError {
     UnexpectedToken,
     NoToken,
@@ -1168,7 +1168,7 @@ fn parse_variable<'a, 'src>(
         } else {
             expr.as_ref().unwrap().1
         };
-        val = Some(expr.unwrap().0);
+        val = expr.map(|x| x.0).ok();
 
         match *gettok!(tokens, tok_prog) {
             TokenType::Semicolon => tok_prog += 1,
@@ -2033,9 +2033,9 @@ fn parse_stmt<'a, 'src>(
                 if expr.is_err() {
                     errs.extend(expr.as_ref().unwrap_err().iter().copied());
                     i += skip_next(
-                        tokens,
+                        &tokens[i..],
                         &[TokenType::Semicolon, TokenType::RightCurlyBracket],
-                    );
+                    ) + 1;
                     continue 'stmtloop;
                 } else {
                     let mut tokprog = expr.as_ref().unwrap().1;
@@ -2324,6 +2324,7 @@ fn parse_if_expr<'a, 'src>(
         TokenType::LeftCurlyBracket => {
             let body = parse_expr(arena, &tokens[tokprog + 1..], 0);
             if body.is_err() {
+                errs.extend(body.unwrap_err());
                 (None, skip_next(tokens, &[TokenType::RightCurlyBracket]))
             } else {
                 (Some(body.as_ref().unwrap().0), body.as_ref().unwrap().1)

@@ -5,6 +5,7 @@ use crate::semanticanalysis::asttohir::asttohir::{
 use crate::semanticanalysis::symtablegen::symtablegen::{Scope, SymbolKind};
 use crate::CodePlace;
 use std::borrow::Cow;
+use std::fmt;
 use typed_arena::Arena;
 
 macro_rules! expecttype {
@@ -15,8 +16,8 @@ macro_rules! expecttype {
             _ => {
                 return Err(vec![(
                     HirToThirLoweringError::TypeMismatch {
-                        expected: format!("{:?}", $expected),
-                        found: format!("{:?}", $found),
+                        expected: format_opt(&$expected),
+                        found: format!("{}", $found),
                     },
                     $position,
                 )])
@@ -231,7 +232,7 @@ pub enum ThirMatchType<'thir, 'src> {
     AnyMatch(CodePlace),
 }
 
-#[derive(PartialEq, Debug, Clone)]
+#[derive(PartialEq, Debug, Clone, Hash, Eq)]
 pub enum HirToThirLoweringError<'src> {
     TypeMismatch {
         expected: String,
@@ -245,7 +246,8 @@ pub enum HirToThirLoweringError<'src> {
         lhs: String,
         rhs: String,
     },
-    IncrementingDecrementingOnUnsupportedTypes(String),
+    IncrementingOnUnsupportedTypes(String),
+    DecrementingOnUnsupportedTypes(String),
     NotExistingFieldInitialization {
         structname: &'src str,
         field: &'src str,
@@ -278,6 +280,7 @@ pub enum HirToThirLoweringError<'src> {
     },
     UnaryOperationOnUnsupportedType(String),
     EnumWithNonIntegerType,
+    UnevaluatableArraySize,
 }
 
 impl<'thir, 'src> ThirNode<'thir, 'src> {
@@ -433,6 +436,78 @@ impl<'thir, 'src> ThirNode<'thir, 'src> {
     }
 }
 
+impl<'thir, 'src> fmt::Display for ThirTypeKind<'thir, 'src> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ThirTypeKind::Normal(n) => write!(f, "{}", n)?,
+            ThirTypeKind::Generic {
+                genericname,
+                generictype,
+            } => {
+                write!(f, "{}<", genericname)?;
+                for (i, ty) in generictype.iter().enumerate() {
+                    write!(f, "{}", ty)?;
+                    if i + 1 != generictype.len() {
+                        write!(f, ", ")?;
+                    }
+                }
+                write!(f, ">")?;
+            }
+            ThirTypeKind::Tuple(n) => {
+                write!(f, "(")?;
+                for (i, ty) in n.iter().enumerate() {
+                    write!(f, "{}", ty)?;
+                    if i != n.len() - 1 {
+                        write!(f, ", ")?;
+                    }
+                }
+                write!(f, ")")?;
+            }
+            ThirTypeKind::Array { arrtype, .. } => write!(f, "[_]{}", arrtype)?,
+            ThirTypeKind::Slice(n) => write!(f, "[:]{}", n)?,
+            ThirTypeKind::Pointer(n) => write!(f, "{}*", n)?,
+            ThirTypeKind::Module { modtype, modfield } => write!(f, "{}.{}", modtype, modfield)?,
+            ThirTypeKind::Optional(n) => write!(f, "{}?", n)?,
+            ThirTypeKind::FunctionPointer {
+                returntype,
+                parameters,
+            } => {
+                write!(f, "fn<{}(", returntype)?;
+                for (i, param) in parameters.iter().enumerate() {
+                    write!(f, "{}", param)?;
+                    if i + 1 != parameters.len() {
+                        write!(f, ", ")?;
+                    }
+                }
+                write!(f, ")>")?;
+            }
+            ThirTypeKind::GenericTypeNum { limits, .. } => {
+                write!(f, "generic _: ")?;
+                for (i, limit) in limits.iter().enumerate() {
+                    write!(f, "{}", limit)?;
+                    if i + 1 != limits.len() {
+                        write!(f, ", ")?;
+                    }
+                }
+            }
+            ThirTypeKind::Unit => write!(f, "()")?,
+            ThirTypeKind::Never => write!(f, "never")?,
+        }
+
+        Ok(())
+    }
+}
+
+impl<'thir, 'src> fmt::Display for ThirType<'thir, 'src> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.tytype, self.pos)
+    }
+}
+
+fn format_opt<'thir, 'src>(ty: &Option<&'thir ThirType<'thir, 'src>>) -> String {
+    ty.map(|x| format!("{}", x)).unwrap_or_else(String::new)
+}
+
 fn lower_match<'thir, 'hir, 'sym, 'symhir, 'src>(
     arena: &'thir Arena<ThirNode<'thir, 'src>>,
     tyarena: &'thir Arena<ThirType<'thir, 'src>>,
@@ -549,7 +624,7 @@ fn get_type_name<'thir, 'src>(
         ThirTypeKind::Optional(_) if ["is_some", "is_none"].contains(&field) => None,
         _ => {
             return Err(vec![(
-                HirToThirLoweringError::NotAllowedTypeFieldAccessing(format!("{:?}", ty)),
+                HirToThirLoweringError::NotAllowedTypeFieldAccessing(format!("{}", ty)),
                 ty.pos,
             )])
         }
@@ -728,6 +803,11 @@ fn lowertype<'thir, 'hir, 'sym, 'symhir, 'src>(
                 },
                 None => None,
             };
+
+            if size_lowered.is_some_and(|x| x.eval().is_none()) {
+                errs.push((HirToThirLoweringError::UnevaluatableArraySize, *pos));
+            }
+
             let arrtype_lowered = match lowertype(
                 arena,
                 tyarena,
@@ -745,6 +825,7 @@ fn lowertype<'thir, 'hir, 'sym, 'symhir, 'src>(
                     return Err(errs);
                 }
             };
+
             ThirType {
                 tytype: ThirTypeKind::Array {
                     size: size_lowered,
@@ -1174,7 +1255,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     _ => {
                         errs.push((
                             HirToThirLoweringError::TypeMismatch {
-                                expected: format!("{:?}", e),
+                                expected: format!("{}", e),
                                 found: "tuple".to_string(),
                             },
                             *pos,
@@ -1304,8 +1385,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 if !rhs_ty.coerces_with(lhs_ty) {
                     errs.push((
                         HirToThirLoweringError::AssignmentOnUnsupportedTypes {
-                            lhs: format!("{:?}", lhs_ty),
-                            rhs: format!("{:?}", rhs_ty),
+                            lhs: format!("{}", lhs_ty),
+                            rhs: format!("{}", rhs_ty),
                         },
                         *pos,
                     ));
@@ -1377,8 +1458,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 if !lty.coerces_with(rty) && !rty.coerces_with(lty) {
                     errs.push((
                         HirToThirLoweringError::BinaryOperationOnUnsupportedTypes {
-                            lhs: format!("{:?}", lhs.unwrap()),
-                            rhs: format!("{:?}", rhs.unwrap()),
+                            lhs: format!("{}", lty),
+                            rhs: format!("{}", rty),
                         },
                         *pos,
                     ));
@@ -1479,7 +1560,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                 None => {
                                     errs.push((
                                         HirToThirLoweringError::UnaryOperationOnUnsupportedType(
-                                            format!("{:?}", expr_ty),
+                                            format_opt(&expr_ty.map(|x| *x)),
                                         ),
                                         *pos,
                                     ));
@@ -1488,10 +1569,9 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             },
                         _ => {
                             errs.push((
-                                HirToThirLoweringError::UnaryOperationOnUnsupportedType(format!(
-                                    "{:?}",
-                                    expr_ty
-                                )),
+                                HirToThirLoweringError::UnaryOperationOnUnsupportedType(
+                                    format_opt(&expr_ty.map(|x| *x)),
+                                ),
                                 *pos,
                             ));
                             return Err(errs);
@@ -1602,7 +1682,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 errs.push((
                     HirToThirLoweringError::TypeMismatch {
                         expected: "bool".to_string(),
-                        found: format!("{:?}", condition_ty),
+                        found: format_opt(&condition_ty.map(|x| *x)),
                     },
                     *pos,
                 ));
@@ -1719,8 +1799,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             if !ty.unwrap().coerces_with(expectedtype.unwrap()) {
                                 errs.push((
                                     HirToThirLoweringError::TypeMismatch {
-                                        expected: format!("{:?}", expectedtype.unwrap()),
-                                        found: format!("{:?}", ty),
+                                        expected: format_opt(&expectedtype),
+                                        found: format_opt(&ty),
                                     },
                                     *yieldpos,
                                 ));
@@ -1774,7 +1854,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     _ => {
                         return Err(vec![(
                             HirToThirLoweringError::CallOfNoncallableType(format!(
-                                "{:?}",
+                                "{}",
                                 fnc_lowered_ty
                             )),
                             *pos,
@@ -1817,7 +1897,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     _ => {
                         return Err(vec![(
                             HirToThirLoweringError::CallOfNoncallableType(format!(
-                                "{:?}",
+                                "{}",
                                 fnc_lowered_ty
                             )),
                             *pos,
@@ -1895,11 +1975,11 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             if !coercion_happens {
                                 errs.push((
                                     HirToThirLoweringError::TypeMismatch {
-                                        expected: format!("one of {:?}", {
+                                        expected: format!("one of {}", {
                                             let mut ty_errs = Vec::new();
                                             let mut errmsg = String::new();
                                             for ty in generictys {
-                                                ty_errs.push(format!("{:?}", ty));
+                                                ty_errs.push(format!("{}", ty));
                                             }
 
                                             for (ty_i, ty) in ty_errs.iter().enumerate() {
@@ -1911,7 +1991,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
                                             errmsg
                                         }),
-                                        found: format!("{:?}", argty),
+                                        found: format!("{}", argty),
                                     },
                                     *pos,
                                 ));
@@ -1923,8 +2003,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     _ if !argty.coerces_with(fncparameters[i].1) => {
                         errs.push((
                             HirToThirLoweringError::TypeMismatch {
-                                expected: format!("{:?}", paramty),
-                                found: format!("{:?}", argty),
+                                expected: format!("{}", paramty),
+                                found: format!("{}", argty),
                             },
                             *pos,
                         ));
@@ -2143,8 +2223,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         if !coercion_happened {
                             errs.push((
                                 HirToThirLoweringError::TypeMismatch {
-                                    expected: format!("{:?}", structfieldtype),
-                                    found: format!("{:?}", lowered_type),
+                                    expected: format!("{}", structfieldtype),
+                                    found: format!("{}", lowered_type),
                                 },
                                 *pos,
                             ));
@@ -2153,8 +2233,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     _ if !structfieldtype.coerces_with(lowered_type) => {
                         errs.push((
                             HirToThirLoweringError::TypeMismatch {
-                                expected: format!("{:?}", structfieldtype),
-                                found: format!("{:?}", lowered_type),
+                                expected: format!("{}", structfieldtype),
+                                found: format!("{}", lowered_type),
                             },
                             *pos,
                         ));
@@ -2201,7 +2281,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 _ if *dereferencing => {
                     errs.push((
                         HirToThirLoweringError::NonDeferenceableTypeDereferenced(format!(
-                            "{:?}",
+                            "{}",
                             obj_ty
                         )),
                         *pos,
@@ -2216,7 +2296,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             if obj_ty.is_primitive() {
                 errs.push((
-                    HirToThirLoweringError::PrimitiveTypeFieldAccessing(format!("{:?}", obj_ty)),
+                    HirToThirLoweringError::PrimitiveTypeFieldAccessing(format!("{}", obj_ty)),
                     *pos,
                 ));
             }
@@ -2237,7 +2317,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         }) else {
                             errs.push((
                                 HirToThirLoweringError::NotAllowedTypeFieldAccessing(format!(
-                                    "{:?}",
+                                    "{}",
                                     obj_ty
                                 )),
                                 *pos,
@@ -2380,11 +2460,15 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             };
 
             if !lowered_ty.is_number() {
+                let errmsg = format!("{}", lowered_ty);
+
                 errs.push((
-                    HirToThirLoweringError::IncrementingDecrementingOnUnsupportedTypes(format!(
-                        "{:?}",
-                        lowered_ty
-                    )),
+                    match hirexpr {
+                        HirExpr::IncrementPrefix(_) | HirExpr::IncrementPostfix(_) => {
+                            HirToThirLoweringError::IncrementingOnUnsupportedTypes(errmsg)
+                        }
+                        _ => HirToThirLoweringError::DecrementingOnUnsupportedTypes(errmsg),
+                    },
                     *pos,
                 ));
             }
@@ -2411,7 +2495,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             }) {
                 errs.push((
                     HirToThirLoweringError::TypeMismatch {
-                        expected: format!("{:?}", expectedtype.unwrap()),
+                        expected: format!("{}", expectedtype.unwrap()),
                         found: "an array".to_string(),
                     },
                     *pos,
@@ -2504,7 +2588,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 {
                     errs.push((
                         HirToThirLoweringError::ArraySizeMismatch {
-                            expected: format!("{:?}", n),
+                            expected: format!("{}", n.eval().unwrap()),
                             found: lowereditems.len(),
                         },
                         *pos,
@@ -2539,7 +2623,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     errs.push((
                         HirToThirLoweringError::TypeMismatch {
                             expected: "a pointer".to_string(),
-                            found: format!("{:?}", obj_ty),
+                            found: format!("{}", obj_ty),
                         },
                         *pos,
                     ));
@@ -2571,7 +2655,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
             if !(obj_ty.is_slice() || obj_ty.is_array()) {
                 errs.push((
-                    HirToThirLoweringError::NonIndexableTypeIndexed(format!("{:?}", obj_ty)),
+                    HirToThirLoweringError::NonIndexableTypeIndexed(format!("{}", obj_ty)),
                     *pos,
                 ));
             }
@@ -2635,7 +2719,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     ThirTypeKind::Array { arrtype, .. } => arrtype,
                     _ => {
                         errs.push((
-                            HirToThirLoweringError::NonSliceableTypeSliced(format!("{:?}", ty)),
+                            HirToThirLoweringError::NonSliceableTypeSliced(format!("{}", ty)),
                             *pos,
                         ));
                         &*tyarena.alloc(ThirType {
@@ -2717,7 +2801,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 errs.push((
                     HirToThirLoweringError::TypeMismatch {
                         expected: format!("a number"),
-                        found: format!("{:?}", start_ty),
+                        found: format_opt(&start_ty.map(|x| *x)),
                     },
                     *pos,
                 ));
@@ -2730,7 +2814,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 errs.push((
                     HirToThirLoweringError::TypeMismatch {
                         expected: format!("a number"),
-                        found: format!("{:?}", end_ty),
+                        found: format_opt(&end_ty.map(|x| *x)),
                     },
                     *pos,
                 ));
@@ -2769,7 +2853,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 _ => {
                     errs.push((
                         HirToThirLoweringError::NonDeferenceableTypeDereferenced(format!(
-                            "{:?}",
+                            "{}",
                             lowered_ty
                         )),
                         *pos,
@@ -3506,8 +3590,8 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                                 {
                                     errs.push((
                                         HirToThirLoweringError::TypeMismatch {
-                                            expected: format!("{:?}", returntype_lowered),
-                                            found: format!("{:?}", returned_value),
+                                            expected: format!("{}", returntype_lowered),
+                                            found: format!("{}", returned_value),
                                         },
                                         *returnpos,
                                     ));
@@ -3520,9 +3604,9 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                     if !body_return_found && !returntype_lowered.is_unit() {
                         errs.push((
                             HirToThirLoweringError::TypeMismatch {
-                                expected: format!("{:?}", returntype_lowered),
+                                expected: format!("{}", returntype_lowered),
                                 found: format!(
-                                    "{:?}",
+                                    "{}",
                                     &*tyarena.alloc(ThirType {
                                         tytype: ThirTypeKind::Unit,
                                         pos: *bodypos,
@@ -5259,14 +5343,14 @@ mod tests {
             vec![(
                 HirToThirLoweringError::TypeMismatch {
                     expected: format!(
-                        "{:?}",
+                        "{}",
                         &*thirtypearena.alloc(ThirType {
                             tytype: ThirTypeKind::Normal("i32"),
                             pos: CodePlace::new(1, 11)
                         })
                     ),
                     found: format!(
-                        "{:?}",
+                        "{}",
                         &*thirtypearena.alloc(ThirType {
                             tytype: ThirTypeKind::Normal("bool"),
                             pos: CodePlace::new(1, 23)
