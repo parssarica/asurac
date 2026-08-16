@@ -14,13 +14,10 @@ use std::io::{self, Write};
 enum Codes {
     ErrorType = 91,
     CodePosition = 96,
+    DataOne = 94,
     DataTwo = 35,
     PrimaryUnderline = 31,
     NoColor = 0,
-}
-
-impl Codes {
-    pub const DataOne: Codes = Codes::CodePosition;
 }
 
 impl fmt::Display for Codes {
@@ -348,7 +345,7 @@ fn write_diagnostic<'src, W: Write>(
 pub fn print_diagnostics<'src>(
     file: &str,
     content: &[u8],
-    colorsenabled: bool,
+    nocolor: bool,
     tokens: Option<&[Token<'src>]>,
     errs: &[CompileError<'src>],
 ) {
@@ -358,11 +355,9 @@ pub fn print_diagnostics<'src>(
         errs.as_ref().iter().filter(|&x| seen.insert(x)).collect();
 
     for err in filtered_errs {
-        write_diagnostic(&mut stderr, file, content, colorsenabled, tokens, err).unwrap_or_else(
-            |_| {
-                std::process::exit(1);
-            },
-        );
+        write_diagnostic(&mut stderr, file, content, !nocolor, tokens, err).unwrap_or_else(|_| {
+            std::process::exit(1);
+        });
     }
 
     eprintln!("Generated {} errors.", errs.len());
@@ -371,5 +366,44 @@ pub fn print_diagnostics<'src>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lexer::lexer::lexer;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn diagnostic_test1() {
+        let mut s: Vec<u8> = Vec::new();
+        let code = b"const x: i32 = true;";
+        let tokens = lexer(code).unwrap();
+
+        write_diagnostic(
+            &mut s,
+            "testcase.asr",
+            code,
+            false,
+            Some(&tokens),
+            &CompileError::HirToThirLowering((
+                HirToThirLoweringError::TypeMismatch {
+                    expected: "i32 at 1:10".to_string(),
+                    found: "bool at 1:16".to_string(),
+                },
+                CodePlace::new(1, 16),
+            )),
+        )
+        .unwrap();
+
+        assert_eq!(
+            s,
+            b"type mismatch
+  testcase.asr:1:16
+
+   1 | const x: i32 = true;
+     |                ____
+     |
+
+\texpected: i32 at 1:10
+\tfound: bool at 1:16
+
+"
+        );
+    }
 }

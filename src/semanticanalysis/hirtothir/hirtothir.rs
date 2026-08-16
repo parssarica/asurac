@@ -500,7 +500,7 @@ impl<'thir, 'src> fmt::Display for ThirTypeKind<'thir, 'src> {
 
 impl<'thir, 'src> fmt::Display for ThirType<'thir, 'src> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.tytype, self.pos)
+        write!(f, "{} at {}", self.tytype, self.pos)
     }
 }
 

@@ -1,0 +1,5 @@
+fn main()
+{
+	const x: i32 = "Hello!\n";
+	const y: string = 1;
+}
