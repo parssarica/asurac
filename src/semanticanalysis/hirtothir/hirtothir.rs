@@ -5,7 +5,7 @@ use crate::semanticanalysis::asttohir::asttohir::{
 use crate::semanticanalysis::symtablegen::symtablegen::{Scope, SymbolKind};
 use crate::CodePlace;
 use std::borrow::Cow;
-use std::fmt;
+use std::fmt::{self, Write};
 use typed_arena::Arena;
 
 macro_rules! expecttype {
@@ -18,6 +18,7 @@ macro_rules! expecttype {
                     HirToThirLoweringError::TypeMismatch {
                         expected: format_opt(&$expected),
                         found: format!("{}", $found),
+                        secondarypos: $expected.unwrap().pos,
                     },
                     $position,
                 )])
@@ -237,24 +238,29 @@ pub enum HirToThirLoweringError<'src> {
     TypeMismatch {
         expected: String,
         found: String,
+        secondarypos: CodePlace,
     },
     BinaryOperationOnUnsupportedTypes {
         lhs: String,
         rhs: String,
+        secondarypos: CodePlace,
     },
     AssignmentOnUnsupportedTypes {
         lhs: String,
         rhs: String,
+        secondarypos: CodePlace,
     },
     IncrementingOnUnsupportedTypes(String),
     DecrementingOnUnsupportedTypes(String),
     NotExistingFieldInitialization {
         structname: &'src str,
         field: &'src str,
+        secondarypos: CodePlace,
     },
     InvalidNumberOfArguments {
         expected: usize,
         found: usize,
+        secondarypos: CodePlace,
     },
     CallOfNoncallableType(String),
     UseOfStructAsValue(String),
@@ -264,6 +270,7 @@ pub enum HirToThirLoweringError<'src> {
     ArraySizeMismatch {
         expected: String,
         found: usize,
+        secondarypos: CodePlace,
     },
     NonSliceableTypeSliced(String),
     NonIndexableTypeIndexed(String),
@@ -273,10 +280,12 @@ pub enum HirToThirLoweringError<'src> {
     NotExistingFieldAccess {
         structname: &'src str,
         field: &'src str,
+        secondarypos: CodePlace,
     },
     OutOfBoundsInTuple {
         totalsize: usize,
         index: usize,
+        secondarypos: CodePlace,
     },
     UnaryOperationOnUnsupportedType(String),
     EnumWithNonIntegerType,
@@ -1257,6 +1266,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             HirToThirLoweringError::TypeMismatch {
                                 expected: format!("{}", e),
                                 found: "tuple".to_string(),
+                                secondarypos: e.pos,
                             },
                             *pos,
                         ));
@@ -1308,6 +1318,9 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             }
                         ),
                         found: format!("tuple with size {}", lowered_items.len()),
+                        secondarypos: expectedtuple
+                            .map(|x| x[0].pos)
+                            .unwrap_or_else(|| expectedtuple.unwrap()[0].pos),
                     },
                     *pos,
                 ));
@@ -1387,6 +1400,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         HirToThirLoweringError::AssignmentOnUnsupportedTypes {
                             lhs: format!("{}", lhs_ty),
                             rhs: format!("{}", rhs_ty),
+                            secondarypos: rhs_ty.pos,
                         },
                         *pos,
                     ));
@@ -1460,6 +1474,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         HirToThirLoweringError::BinaryOperationOnUnsupportedTypes {
                             lhs: format!("{}", lty),
                             rhs: format!("{}", rty),
+                            secondarypos: rty.pos,
                         },
                         *pos,
                     ));
@@ -1683,6 +1698,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     HirToThirLoweringError::TypeMismatch {
                         expected: "bool".to_string(),
                         found: format_opt(&condition_ty.map(|x| *x)),
+                        secondarypos: condition_ty.unwrap().pos,
                     },
                     *pos,
                 ));
@@ -1801,6 +1817,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                     HirToThirLoweringError::TypeMismatch {
                                         expected: format_opt(&expectedtype),
                                         found: format_opt(&ty),
+                                        secondarypos: expectedtype.unwrap().pos,
                                     },
                                     *yieldpos,
                                 ));
@@ -1906,7 +1923,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 }
             };
 
-            let (fncparameters, fncgenerics) = match fnc {
+            let (fncparameters, fncgenerics, fncpos) = match fnc {
                 ThirNode::Stmt {
                     stmt:
                         ThirStmt::FunctionDefinition {
@@ -1914,8 +1931,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             generics,
                             ..
                         },
-                    ..
-                } => (arguments, generics),
+                    pos,
+                } => (arguments, generics, pos),
                 _ => unreachable!(),
             };
             let mut args_lowered = Vec::new();
@@ -1925,6 +1942,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     HirToThirLoweringError::InvalidNumberOfArguments {
                         expected: fncparameters.len(),
                         found: args.len(),
+                        secondarypos: *fncpos,
                     },
                     *pos,
                 )]);
@@ -1974,24 +1992,24 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
 
                             if !coercion_happens {
                                 errs.push((
-                                    HirToThirLoweringError::TypeMismatch {
-                                        expected: format!("one of {}", {
-                                            let mut ty_errs = Vec::new();
+                                    {
+                                        let (expected, expectedpos) = {
                                             let mut errmsg = String::new();
-                                            for ty in generictys {
-                                                ty_errs.push(format!("{}", ty));
-                                            }
 
-                                            for (ty_i, ty) in ty_errs.iter().enumerate() {
-                                                errmsg.push_str(ty);
-                                                if ty_i != ty_errs.len() - 1 {
+                                            for (ty_i, ty) in generictys.iter().enumerate() {
+                                                write!(errmsg, "{}", ty).unwrap();
+                                                if ty_i != generictys.len() - 1 {
                                                     errmsg.push_str(", ");
                                                 }
                                             }
 
-                                            errmsg
-                                        }),
-                                        found: format!("{}", argty),
+                                            (errmsg, generictys[0].pos)
+                                        };
+                                        HirToThirLoweringError::TypeMismatch {
+                                            expected: format!("one of {}", expected),
+                                            found: format!("{}", argty),
+                                            secondarypos: expectedpos,
+                                        }
                                     },
                                     *pos,
                                 ));
@@ -2005,6 +2023,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             HirToThirLoweringError::TypeMismatch {
                                 expected: format!("{}", paramty),
                                 found: format!("{}", argty),
+                                secondarypos: paramty.pos,
                             },
                             *pos,
                         ));
@@ -2142,6 +2161,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         HirToThirLoweringError::NotExistingFieldInitialization {
                             structname: structname,
                             field: field.0,
+                            secondarypos: *pos,
                         },
                         *pos,
                     ));
@@ -2225,6 +2245,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                 HirToThirLoweringError::TypeMismatch {
                                     expected: format!("{}", structfieldtype),
                                     found: format!("{}", lowered_type),
+                                    secondarypos: structfieldtype.pos,
                                 },
                                 *pos,
                             ));
@@ -2235,6 +2256,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             HirToThirLoweringError::TypeMismatch {
                                 expected: format!("{}", structfieldtype),
                                 found: format!("{}", lowered_type),
+                                secondarypos: structfieldtype.pos,
                             },
                             *pos,
                         ));
@@ -2357,7 +2379,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     match obj_type {
                         ThirNode::Stmt {
                             stmt: ThirStmt::Struct { name, fields, .. },
-                            ..
+                            pos: structpos,
                         } => {
                             let found_ty = 'tyloop: {
                                 for field_org in fields {
@@ -2370,6 +2392,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                     HirToThirLoweringError::NotExistingFieldAccess {
                                         structname: name,
                                         field: field,
+                                        secondarypos: *structpos,
                                     },
                                     *pos,
                                 ));
@@ -2398,6 +2421,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                         HirToThirLoweringError::OutOfBoundsInTuple {
                                             totalsize: n.len(),
                                             index: index,
+                                            secondarypos: obj_ty.pos,
                                         },
                                         *pos,
                                     ));
@@ -2497,6 +2521,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     HirToThirLoweringError::TypeMismatch {
                         expected: format!("{}", expectedtype.unwrap()),
                         found: "an array".to_string(),
+                        secondarypos: expectedtype.unwrap().pos,
                     },
                     *pos,
                 ));
@@ -2590,6 +2615,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         HirToThirLoweringError::ArraySizeMismatch {
                             expected: format!("{}", n.eval().unwrap()),
                             found: lowereditems.len(),
+                            secondarypos: ty.pos,
                         },
                         *pos,
                     ));
@@ -2624,6 +2650,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         HirToThirLoweringError::TypeMismatch {
                             expected: "a pointer".to_string(),
                             found: format!("{}", obj_ty),
+                            secondarypos: obj_ty.pos,
                         },
                         *pos,
                     ));
@@ -2802,6 +2829,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     HirToThirLoweringError::TypeMismatch {
                         expected: format!("a number"),
                         found: format_opt(&start_ty.map(|x| *x)),
+                        secondarypos: start_ty.unwrap().pos,
                     },
                     *pos,
                 ));
@@ -2815,6 +2843,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     HirToThirLoweringError::TypeMismatch {
                         expected: format!("a number"),
                         found: format_opt(&end_ty.map(|x| *x)),
+                        secondarypos: end_ty.unwrap().pos,
                     },
                     *pos,
                 ));
@@ -3592,6 +3621,7 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                                         HirToThirLoweringError::TypeMismatch {
                                             expected: format!("{}", returntype_lowered),
                                             found: format!("{}", returned_value),
+                                            secondarypos: returntype_lowered.pos,
                                         },
                                         *returnpos,
                                     ));
@@ -3612,6 +3642,7 @@ fn lowerstmt<'thir, 'hir, 'sym, 'symhir, 'src>(
                                         pos: *bodypos,
                                     })
                                 ),
+                                secondarypos: returntype_lowered.pos,
                             },
                             *bodypos,
                         ));
@@ -5356,6 +5387,7 @@ mod tests {
                             pos: CodePlace::new(1, 23)
                         })
                     ),
+                    secondarypos: CodePlace::new(1, 11),
                 },
                 CodePlace::new(1, 23)
             )]

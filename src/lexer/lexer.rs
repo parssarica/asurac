@@ -50,7 +50,31 @@ impl<'src> Token<'src> {
             TokenType::Operator(ref s) => Cow::Borrowed(s),
             TokenType::Number(n) => Cow::Owned(format!("{}", n)),
             TokenType::FloatingPoint(n) => Cow::Owned(format!("{}", n)),
-            TokenType::StrLiteral(ref n) => Cow::Owned(String::from_utf8_lossy(n).to_string()),
+            TokenType::StrLiteral(ref n) => Cow::Owned(format!("\"{}\"", {
+                let mut s = String::from_utf8_lossy(n).to_string();
+                let replacements = [
+                    ("\\", "\\\\"),
+                    ("\x07", "\\a"),
+                    ("\x08", "\\b"),
+                    ("\x0c", "\\f"),
+                    ("\n", "\\n"),
+                    ("\r", "\\r"),
+                    ("\t", "\\t"),
+                    ("\x0b", "\\v"),
+                    ("\0", "\\0"),
+                    ("\x01", "\\1"),
+                    ("\x02", "\\2"),
+                    ("\x03", "\\3"),
+                    ("\x04", "\\4"),
+                    ("\x05", "\\5"),
+                    ("\x06", "\\6"),
+                ];
+                for replacement in replacements {
+                    s = s.replace(replacement.0, replacement.1);
+                }
+
+                s
+            })),
             TokenType::CharLiteral(ref n) => Cow::Owned(format!("{}", n)),
             TokenType::Colon => Cow::Borrowed(":"),
             TokenType::Semicolon => Cow::Borrowed(";"),
@@ -1025,7 +1049,10 @@ mod tests {
             ]
         );
         assert_eq!(tokens[0].get_str(), Cow::<str>::Owned("1.21".to_string()));
-        assert_eq!(tokens[1].get_str(), Cow::<str>::Owned("abc".to_string()));
+        assert_eq!(
+            tokens[1].get_str(),
+            Cow::<str>::Owned("\"abc\"".to_string())
+        );
         assert_eq!(tokens[2].get_str(), Cow::<str>::Owned("97".to_string()));
         assert_eq!(tokens[3].get_str(), Cow::<str>::Borrowed(":"));
         assert_eq!(tokens[4].get_str(), Cow::<str>::Borrowed("_"));

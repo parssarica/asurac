@@ -17,6 +17,7 @@ enum Codes {
     DataOne = 94,
     DataTwo = 35,
     PrimaryUnderline = 31,
+    SecondaryUnderline = 33,
     NoColor = 0,
 }
 
@@ -202,6 +203,62 @@ fn getdata2<'src>(err: &CompileError<'src>) -> Option<(&'src str, String)> {
     }
 }
 
+fn getdata2_pos<'src>(err: &CompileError<'src>) -> Option<CodePlace> {
+    match err {
+        CompileError::HirToThirLowering(n) => match &n.0 {
+            HirToThirLoweringError::TypeMismatch { secondarypos, .. }
+            | HirToThirLoweringError::BinaryOperationOnUnsupportedTypes { secondarypos, .. }
+            | HirToThirLoweringError::AssignmentOnUnsupportedTypes { secondarypos, .. }
+            | HirToThirLoweringError::NotExistingFieldInitialization { secondarypos, .. }
+            | HirToThirLoweringError::InvalidNumberOfArguments { secondarypos, .. }
+            | HirToThirLoweringError::ArraySizeMismatch { secondarypos, .. }
+            | HirToThirLoweringError::NotExistingFieldAccess { secondarypos, .. }
+            | HirToThirLoweringError::OutOfBoundsInTuple { secondarypos, .. } => {
+                Some(*secondarypos)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn underlinelength_calc<'src>(
+    startcol: CodePlace,
+    tokens: Option<&[Token<'src>]>,
+    line: &[u8],
+) -> (usize, usize) {
+    (
+        startcol.col,
+        match tokens {
+            Some(n) => {
+                let tokid = n.iter().position(|x| x.place == startcol).unwrap_or(0);
+                let pos1 = n[tokid].place;
+                let pos2 = n
+                    .get(tokid + 1)
+                    .map(|x| x.place)
+                    .unwrap_or_else(|| CodePlace::new(pos1.line, pos1.col + 1));
+                let whitespace = n
+                    .get(tokid + 1)
+                    .map(|_| {
+                        let tok_string = n[tokid].get_str();
+                        if pos1.line == pos2.line {
+                            pos2.col - pos1.col - tok_string.len()
+                        } else {
+                            line.len() - pos1.col - tok_string.len() - 1
+                        }
+                    })
+                    .unwrap_or(0);
+                if pos1.line != pos2.line {
+                    line.len() - pos1.line - whitespace
+                } else {
+                    pos2.col - pos1.col - whitespace
+                }
+            }
+            None => 1,
+        },
+    )
+}
+
 fn write_diagnostic<'src, W: Write>(
     w: &mut W,
     file: &str,
@@ -262,41 +319,76 @@ fn write_diagnostic<'src, W: Write>(
         num,
         std::str::from_utf8(line).unwrap_or("<invalid utf-8>")
     )?;
+
+    let (underline1start, underline1length) = underlinelength_calc(pos, tokens, line);
+    let (underline2start, underline2length) = match getdata2_pos(err) {
+        Some(s) => {
+            let (ul2start, ul2length) = underlinelength_calc(s, tokens, line);
+            (Some(ul2start), Some(ul2length))
+        }
+        None => (None, None),
+    };
+
+    let length1 = if underline2start.is_none() || underline1start < underline2start.unwrap() {
+        underline1length
+    } else {
+        underline2length.unwrap_or(0)
+    };
+    let length2 = if underline2start.is_none() || underline1start < underline2start.unwrap() {
+        underline2length.unwrap_or(0)
+    } else {
+        underline1length
+    };
+    let startcol = if underline2start.is_none() || underline1start < underline2start.unwrap() {
+        underline1start
+    } else {
+        underline2start.unwrap_or(0)
+    };
+    let startcol2 = if underline2start.is_none() || underline1start < underline2start.unwrap() {
+        underline2start.unwrap_or(startcol + length1)
+    } else {
+        underline1start
+    } - startcol
+        - length1;
+
     write!(
         w,
         "{empty: <spacecount$}|{empty: <spacecount2$}",
         empty = "",
         spacecount = spaces_before_pipe,
-        spacecount2 = pos.col,
+        spacecount2 = startcol,
     )?;
 
     if colorsenabled {
-        write!(w, "\x1b[{}m", Codes::PrimaryUnderline)?;
+        if underline2start.is_none() || underline1start < underline2start.unwrap() {
+            write!(w, "\x1b[{}m", Codes::PrimaryUnderline)?;
+        } else {
+            write!(w, "\x1b[{}m", Codes::SecondaryUnderline)?;
+        }
+    }
+
+    write!(w, "{empty:^<charcount$}", empty = "", charcount = length1,)?;
+
+    if colorsenabled {
+        write!(w, "\x1b[{}m", Codes::NoColor)?;
     }
 
     write!(
         w,
-        "{empty:_<charcount$}",
+        "{empty: <spacecount$}",
         empty = "",
-        charcount = {
-            match tokens {
-                Some(n) => {
-                    let tokid = n.iter().position(|x| x.place == pos).unwrap_or(0);
-                    let pos1 = n[tokid].place;
-                    let pos2 = n
-                        .get(tokid + 1)
-                        .map(|x| x.place)
-                        .unwrap_or_else(|| CodePlace::new(pos1.line, pos1.col + 1));
-                    if pos1.line != pos2.line {
-                        line.len() - pos1.line
-                    } else {
-                        pos2.col - pos1.col
-                    }
-                }
-                None => 1,
-            }
-        },
+        spacecount = startcol2,
     )?;
+
+    if colorsenabled {
+        if underline2start.is_none() || underline1start < underline2start.unwrap() {
+            write!(w, "\x1b[{}m", Codes::SecondaryUnderline)?;
+        } else {
+            write!(w, "\x1b[{}m", Codes::PrimaryUnderline)?;
+        }
+    }
+
+    write!(w, "{empty:^<spacecount$}", empty = "", spacecount = length2,)?;
 
     if colorsenabled {
         write!(w, "\x1b[{}m", Codes::NoColor)?;
@@ -385,6 +477,7 @@ mod tests {
                 HirToThirLoweringError::TypeMismatch {
                     expected: "i32 at 1:10".to_string(),
                     found: "bool at 1:16".to_string(),
+                    secondarypos: CodePlace::new(1, 10),
                 },
                 CodePlace::new(1, 16),
             )),
@@ -397,7 +490,7 @@ mod tests {
   testcase.asr:1:16
 
    1 | const x: i32 = true;
-     |                ____
+     |          ^^^   ^^^^
      |
 
 \texpected: i32 at 1:10
