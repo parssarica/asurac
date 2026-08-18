@@ -18,6 +18,7 @@ enum Codes {
     DataTwo = 35,
     PrimaryUnderline = 31,
     SecondaryUnderline = 33,
+    Note = 32,
     NoColor = 0,
 }
 
@@ -101,6 +102,7 @@ fn errname<'src>(err: &CompileError<'src>) -> &'src str {
             }
             HirToThirLoweringError::EnumWithNonIntegerType => "enum with non integer type",
             HirToThirLoweringError::UnevaluatableArraySize => "unevaluatable array size",
+            HirToThirLoweringError::NeedMoreContext => "need more context",
         },
     }
 }
@@ -257,6 +259,39 @@ fn underlinelength_calc<'src>(
             None => 1,
         },
     )
+}
+
+fn write_note<'src, W: Write>(
+    w: &mut W,
+    msg: &str,
+    colorsenabled: bool,
+    spaces_before_pipe: usize,
+) -> io::Result<()> {
+    if colorsenabled {
+        write!(w, "\x1b[{}m", Codes::Note)?;
+    }
+
+    write!(
+        w,
+        "{empty: <spacecount$}note",
+        empty = "",
+        spacecount = spaces_before_pipe
+    )?;
+
+    if colorsenabled {
+        write!(w, "\x1b[{}m", Codes::NoColor)?;
+    }
+
+    writeln!(w, ":")?;
+    write!(
+        w,
+        "{empty: <spacecount$}",
+        empty = "",
+        spacecount = spaces_before_pipe + 2,
+    )?;
+    writeln!(w, "{}", msg)?;
+
+    Ok(())
 }
 
 fn write_diagnostic<'src, W: Write>(
@@ -428,7 +463,10 @@ fn write_diagnostic<'src, W: Write>(
         writeln!(w, ": {}", val)?;
     }
 
-    write!(w, "\n")?;
+    writeln!(w, "")?;
+    write_note(w, "A nice note", colorsenabled, spaces_before_pipe)?;
+
+    writeln!(w, "")?;
     w.flush()?;
 
     Ok(())

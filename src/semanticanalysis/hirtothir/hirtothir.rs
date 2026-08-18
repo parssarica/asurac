@@ -9,19 +9,24 @@ use std::fmt::{self, Write};
 use typed_arena::Arena;
 
 macro_rules! expecttype {
-    ($expected:expr, $found:expr, $position:expr) => {
+    ($expected:expr, $found:expr, $tyarena:expr, $errs:expr, $position:expr) => {
         match $found {
             _ if $expected.is_none() => $found,
             _ if $found.coerces_with($expected.unwrap()) => $expected.unwrap(),
             _ => {
-                return Err(vec![(
+                let borrowed = &mut $errs;
+                borrowed.push((
                     HirToThirLoweringError::TypeMismatch {
                         expected: format_opt(&$expected),
                         found: format!("{}", $found),
                         secondarypos: $expected.unwrap().pos,
                     },
                     $position,
-                )])
+                ));
+                &*$tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Never,
+                    pos: $position,
+                })
             }
         }
     };
@@ -290,6 +295,7 @@ pub enum HirToThirLoweringError<'src> {
     UnaryOperationOnUnsupportedType(String),
     EnumWithNonIntegerType,
     UnevaluatableArraySize,
+    NeedMoreContext,
 }
 
 impl<'thir, 'src> ThirNode<'thir, 'src> {
@@ -1005,6 +1011,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     tytype: ThirTypeKind::Normal("i32"),
                     pos: *pos,
                 }),
+                tyarena,
+                errs,
                 *pos
             );
 
@@ -1017,6 +1025,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     tytype: ThirTypeKind::Normal("f64"),
                     pos: *pos,
                 }),
+                tyarena,
+                errs,
                 *pos
             );
 
@@ -1029,6 +1039,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     tytype: ThirTypeKind::Normal("string"),
                     pos: *pos,
                 }),
+                tyarena,
+                errs,
                 *pos
             );
 
@@ -1041,6 +1053,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     tytype: ThirTypeKind::Normal("bool"),
                     pos: *pos,
                 }),
+                tyarena,
+                errs,
                 *pos
             );
 
@@ -1053,37 +1067,128 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     tytype: ThirTypeKind::Normal("char"),
                     pos: *pos,
                 }),
+                tyarena,
+                errs,
                 *pos
             );
 
             (ThirExpr::CharLiteral(*n), ty)
         }
         HirExpr::Variable(n) => {
-            let ty = expecttype!(
-                expectedtype,
-                {
-                    let mut symname: &str = "";
-                    let node = match thirdefinitions[*n] {
-                        Some(n) => Some(n),
-                        _ => {
-                            let mut is_parameter = false;
-                            for scope in symtable {
-                                for symbol in &scope.symbols {
-                                    if symbol.id == *n && symbol.kind == SymbolKind::Parameter {
-                                        symname = &symbol.name;
-                                        is_parameter = true;
-                                        break;
-                                    }
+            let foundtype = {
+                let mut symname: &str = "";
+                let node = match thirdefinitions[*n] {
+                    Some(n) => Some(n),
+                    _ => {
+                        let mut is_parameter = false;
+                        for scope in symtable {
+                            for symbol in &scope.symbols {
+                                if symbol.id == *n && symbol.kind == SymbolKind::Parameter {
+                                    symname = &symbol.name;
+                                    is_parameter = true;
+                                    break;
                                 }
                             }
+                        }
 
-                            if is_parameter {
-                                None
-                            } else {
-                                match lowerstmt(
+                        if is_parameter {
+                            None
+                        } else {
+                            match lowerstmt(
+                                arena,
+                                tyarena,
+                                definitions[*n].unwrap(),
+                                symtable,
+                                definitions,
+                                scopes,
+                                thirdefinitions,
+                                thirscopes,
+                                alreadylowered,
+                            ) {
+                                Ok(lowered) => {
+                                    alreadylowered.push((definitions[*n].unwrap(), lowered));
+
+                                    Some(lowered)
+                                }
+                                Err(e) => {
+                                    errs.extend(e.iter().cloned());
+                                    None
+                                }
+                            }
+                        }
+                    }
+                };
+
+                (match node {
+                    Some(ThirNode::Stmt {
+                        stmt: ThirStmt::Const { vartype, .. } | ThirStmt::Mut { vartype, .. },
+                        ..
+                    }) => Some(*vartype),
+                    Some(ThirNode::Stmt {
+                        stmt:
+                            ThirStmt::FunctionDefinition {
+                                arguments,
+                                returntype,
+                                ..
+                            },
+                        pos: position,
+                    }) => Some(&*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::FunctionPointer {
+                            returntype: returntype,
+                            parameters: arguments.iter().map(|x| x.1).collect(),
+                        },
+                        pos: *position,
+                    })),
+                    Some(ThirNode::Stmt {
+                        stmt: ThirStmt::Struct { name, .. },
+                        pos: position,
+                    }) => {
+                        errs.push((
+                            HirToThirLoweringError::UseOfStructAsValue(name.to_string()),
+                            *position,
+                        ));
+                        None
+                    }
+                    None => {
+                        let (arguments, generics) = match definitions[*n] {
+                            Some(HirNode::Stmt {
+                                stmt:
+                                    HirStmt::FunctionDefinition {
+                                        arguments,
+                                        generics,
+                                        ..
+                                    },
+                                ..
+                            }) => (
+                                &arguments
+                                    .iter()
+                                    .map(|x| ((*x).0, &((*x).1)))
+                                    .collect::<Vec<(&str, &'hir HirType<'hir, 'src>)>>(),
+                                &generics.iter().map(|x| ((*x).0, &((*x).1))).collect::<Vec<(
+                                    &str,
+                                    &Vec<HirType<'hir, 'src>>,
+                                )>>(
+                                ),
+                            ),
+                            Some(HirNode::Stmt {
+                                stmt: HirStmt::Overload { selfarg, other, .. },
+                                ..
+                            }) => (
+                                match other {
+                                    Some(o) => &vec![("self", selfarg), (o.0, &o.1)],
+                                    None => &vec![("self", selfarg)],
+                                },
+                                &Vec::new(),
+                            ),
+                            _ => unreachable!(),
+                        };
+                        let mut ty: Option<&'thir ThirType<'thir, 'src>> = None;
+                        for arg in arguments {
+                            if arg.0 == symname {
+                                let arg_ty_lowered = match lowertype(
                                     arena,
                                     tyarena,
-                                    definitions[*n].unwrap(),
+                                    &arg.1,
                                     symtable,
                                     definitions,
                                     scopes,
@@ -1091,164 +1196,72 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                     thirscopes,
                                     alreadylowered,
                                 ) {
-                                    Ok(lowered) => {
-                                        alreadylowered.push((definitions[*n].unwrap(), lowered));
-
-                                        Some(lowered)
-                                    }
+                                    Ok(n) => n,
                                     Err(e) => {
-                                        errs.extend(e.iter().cloned());
-                                        None
+                                        errs.extend(e);
+                                        continue;
                                     }
-                                }
-                            }
-                        }
-                    };
-
-                    (match node {
-                        Some(ThirNode::Stmt {
-                            stmt: ThirStmt::Const { vartype, .. } | ThirStmt::Mut { vartype, .. },
-                            ..
-                        }) => Some(*vartype),
-                        Some(ThirNode::Stmt {
-                            stmt:
-                                ThirStmt::FunctionDefinition {
-                                    arguments,
-                                    returntype,
-                                    ..
-                                },
-                            pos: position,
-                        }) => Some(&*tyarena.alloc(ThirType {
-                            tytype: ThirTypeKind::FunctionPointer {
-                                returntype: returntype,
-                                parameters: arguments.iter().map(|x| x.1).collect(),
-                            },
-                            pos: *position,
-                        })),
-                        Some(ThirNode::Stmt {
-                            stmt: ThirStmt::Struct { name, .. },
-                            pos: position,
-                        }) => {
-                            errs.push((
-                                HirToThirLoweringError::UseOfStructAsValue(name.to_string()),
-                                *position,
-                            ));
-                            None
-                        }
-                        None => {
-                            let (arguments, generics) = match definitions[*n] {
-                                Some(HirNode::Stmt {
-                                    stmt:
-                                        HirStmt::FunctionDefinition {
-                                            arguments,
-                                            generics,
-                                            ..
-                                        },
-                                    ..
-                                }) => (
-                                    &arguments
-                                        .iter()
-                                        .map(|x| ((*x).0, &((*x).1)))
-                                        .collect::<Vec<(&str, &'hir HirType<'hir, 'src>)>>(),
-                                    &generics.iter().map(|x| ((*x).0, &((*x).1))).collect::<Vec<(
-                                        &str,
-                                        &Vec<HirType<'hir, 'src>>,
-                                    )>>(
-                                    ),
-                                ),
-                                Some(HirNode::Stmt {
-                                    stmt: HirStmt::Overload { selfarg, other, .. },
-                                    ..
-                                }) => (
-                                    match other {
-                                        Some(o) => &vec![("self", selfarg), (o.0, &o.1)],
-                                        None => &vec![("self", selfarg)],
-                                    },
-                                    &Vec::new(),
-                                ),
-                                _ => unreachable!(),
-                            };
-                            let mut ty: Option<&'thir ThirType<'thir, 'src>> = None;
-                            for arg in arguments {
-                                if arg.0 == symname {
-                                    let arg_ty_lowered = match lowertype(
-                                        arena,
-                                        tyarena,
-                                        &arg.1,
-                                        symtable,
-                                        definitions,
-                                        scopes,
-                                        thirdefinitions,
-                                        thirscopes,
-                                        alreadylowered,
-                                    ) {
-                                        Ok(n) => n,
-                                        Err(e) => {
-                                            errs.extend(e);
-                                            continue;
-                                        }
-                                    };
-                                    let mut j = 0;
-                                    let argtyname = match arg_ty_lowered.tytype {
-                                        ThirTypeKind::Normal(n) => n,
-                                        _ => continue,
-                                    };
-                                    'genericloop: for generic in generics {
-                                        if generic.0 == argtyname {
-                                            let mut generics_lowered = Vec::new();
-                                            for i in generic.1 {
-                                                match lowertype(
-                                                    arena,
-                                                    tyarena,
-                                                    &i,
-                                                    symtable,
-                                                    definitions,
-                                                    scopes,
-                                                    thirdefinitions,
-                                                    thirscopes,
-                                                    alreadylowered,
-                                                ) {
-                                                    Ok(n) => generics_lowered.push(n),
-                                                    Err(e) => {
-                                                        errs.extend(e);
-                                                        continue 'genericloop;
-                                                    }
+                                };
+                                let mut j = 0;
+                                let argtyname = match arg_ty_lowered.tytype {
+                                    ThirTypeKind::Normal(n) => n,
+                                    _ => continue,
+                                };
+                                'genericloop: for generic in generics {
+                                    if generic.0 == argtyname {
+                                        let mut generics_lowered = Vec::new();
+                                        for i in generic.1 {
+                                            match lowertype(
+                                                arena,
+                                                tyarena,
+                                                &i,
+                                                symtable,
+                                                definitions,
+                                                scopes,
+                                                thirdefinitions,
+                                                thirscopes,
+                                                alreadylowered,
+                                            ) {
+                                                Ok(n) => generics_lowered.push(n),
+                                                Err(e) => {
+                                                    errs.extend(e);
+                                                    continue 'genericloop;
                                                 }
                                             }
-
-                                            ty = Some(&*tyarena.alloc(ThirType {
-                                                tytype: ThirTypeKind::GenericTypeNum {
-                                                    id: j,
-                                                    limits: generics_lowered,
-                                                },
-                                                pos: *pos,
-                                            }));
-                                            j += 1;
                                         }
-                                    }
 
-                                    if ty.is_none() {
-                                        ty = Some(arg_ty_lowered);
+                                        ty = Some(&*tyarena.alloc(ThirType {
+                                            tytype: ThirTypeKind::GenericTypeNum {
+                                                id: j,
+                                                limits: generics_lowered,
+                                            },
+                                            pos: *pos,
+                                        }));
+                                        j += 1;
                                     }
                                 }
-                            }
 
-                            Some(&*(ty.unwrap()))
+                                if ty.is_none() {
+                                    ty = Some(arg_ty_lowered);
+                                }
+                            }
                         }
-                        _ => {
-                            errs.push((HirToThirLoweringError::UseOfStatementAsValue, *pos));
-                            None
-                        }
+
+                        ty
+                    }
+                    _ => {
+                        errs.push((HirToThirLoweringError::UseOfStatementAsValue, *pos));
+                        None
+                    }
+                })
+                .unwrap_or_else(|| {
+                    &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Unit,
+                        pos: *pos,
                     })
-                    .unwrap_or_else(|| {
-                        &*tyarena.alloc(ThirType {
-                            tytype: ThirTypeKind::Unit,
-                            pos: *pos,
-                        })
-                    })
-                },
-                *pos
-            );
+                })
+            };
+            let ty = expecttype!(expectedtype, foundtype, tyarena, errs, *pos);
 
             (ThirExpr::Variable(*n), ty)
         }
@@ -1346,7 +1359,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 tytype: ThirTypeKind::Unit,
                 pos: *pos,
             });
-            _ = expecttype!(expectedtype, ty, *pos);
+            _ = expecttype!(expectedtype, ty, tyarena, errs, *pos);
 
             let lhs_lowered = lowerexpr(
                 arena,
@@ -1535,6 +1548,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         tytype: ThirTypeKind::Pointer(expr_ty),
                         pos: *pos,
                     }),
+                    tyarena,
+                    errs,
                     *pos
                 );
 
@@ -1592,6 +1607,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             return Err(errs);
                         }
                     },
+                    tyarena,
+                    errs,
                     *pos
                 );
 
@@ -1640,6 +1657,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     } else {
                         lowered_ty
                     },
+                    tyarena,
+                    errs,
                     *pos
                 );
 
@@ -1743,7 +1762,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             _ => unreachable!(),
                         };
 
-                        _ = expecttype!(expectedtype, elsebranch_ty, *pos);
+                        _ = expecttype!(expectedtype, elsebranch_ty, tyarena, errs, *pos);
 
                         Some(elsebranch_lowered)
                     }
@@ -1760,7 +1779,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 return Err(errs);
             }
 
-            _ = expecttype!(expectedtype, then_ty.unwrap(), *pos);
+            _ = expecttype!(expectedtype, then_ty.unwrap(), tyarena, errs, *pos);
 
             (
                 ThirExpr::If {
@@ -2058,6 +2077,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         } => returntype,
                         _ => unreachable!(),
                     },
+                    tyarena,
+                    errs,
                     *pos
                 ),
             )
@@ -2098,7 +2119,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 pos: *pos,
             });
 
-            let final_ty = expecttype!(expectedtype, allocatedty, *pos);
+            let final_ty = expecttype!(expectedtype, allocatedty, tyarena, errs, *pos);
 
             (
                 ThirExpr::New {
@@ -2137,6 +2158,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             let ty = expecttype!(
                 expectedtype,
                 convert_to_type(structobj_resolved, tyarena),
+                tyarena,
+                errs,
                 *pos
             );
             let (structfields, structname, structgenerics) = match structobj_resolved {
@@ -2399,56 +2422,66 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                                 return Err(errs);
                             };
 
-                            expecttype!(expectedtype, found_ty, *pos)
+                            expecttype!(expectedtype, found_ty, tyarena, errs, *pos)
                         }
                         ThirNode::Stmt {
                             stmt: ThirStmt::Enum { enumtype, .. },
                             ..
                         } => {
-                            expecttype!(expectedtype, enumtype, *pos)
+                            expecttype!(expectedtype, enumtype, tyarena, errs, *pos)
                         }
                         _ => unreachable!(),
                     }
                 }
                 None => {
-                    expecttype!(
-                        expectedtype,
-                        match &obj_ty.tytype {
-                            ThirTypeKind::Tuple(n) => {
-                                let index = field.parse::<usize>().unwrap();
-                                if index >= n.len() {
-                                    errs.push((
-                                        HirToThirLoweringError::OutOfBoundsInTuple {
-                                            totalsize: n.len(),
-                                            index: index,
-                                            secondarypos: obj_ty.pos,
-                                        },
-                                        *pos,
-                                    ));
-                                }
-
-                                n[index]
+                    let foundtype = match &obj_ty.tytype {
+                        ThirTypeKind::Tuple(n) => {
+                            let index = field.parse::<usize>().unwrap();
+                            if index >= n.len() {
+                                errs.push((
+                                    HirToThirLoweringError::OutOfBoundsInTuple {
+                                        totalsize: n.len(),
+                                        index: index,
+                                        secondarypos: obj_ty.pos,
+                                    },
+                                    *pos,
+                                ));
                             }
-                            ThirTypeKind::Slice(_) => &*tyarena.alloc(ThirType {
+
+                            n[index]
+                        }
+                        ThirTypeKind::Slice(_) => &*tyarena.alloc(ThirType {
+                            tytype: ThirTypeKind::Slice(&*tyarena.alloc(ThirType {
+                                tytype: ThirTypeKind::Normal("usize"),
+                                pos: *pos,
+                            })),
+                            pos: *pos,
+                        }),
+                        ThirTypeKind::Optional(_) | ThirTypeKind::Module { .. } => {
+                            &*tyarena.alloc(ThirType {
+                                // TODO: Change modules
                                 tytype: ThirTypeKind::Slice(&*tyarena.alloc(ThirType {
-                                    tytype: ThirTypeKind::Normal("usize"),
+                                    tytype: ThirTypeKind::Normal("bool"),
                                     pos: *pos,
                                 })),
                                 pos: *pos,
-                            }),
-                            ThirTypeKind::Optional(_) | ThirTypeKind::Module { .. } => &*tyarena
-                                .alloc(ThirType {
-                                    // TODO: Change modules
-                                    tytype: ThirTypeKind::Slice(&*tyarena.alloc(ThirType {
-                                        tytype: ThirTypeKind::Normal("bool"),
-                                        pos: *pos,
-                                    })),
-                                    pos: *pos,
-                                }),
-                            _ => unreachable!(),
-                        },
-                        *pos
-                    )
+                            })
+                        }
+                        _ => {
+                            errs.push((
+                                HirToThirLoweringError::PrimitiveTypeFieldAccessing(format!(
+                                    "{}",
+                                    obj_ty
+                                )),
+                                obj_ty.pos,
+                            ));
+                            &*tyarena.alloc(ThirType {
+                                tytype: ThirTypeKind::Never,
+                                pos: *pos,
+                            })
+                        }
+                    };
+                    expecttype!(expectedtype, foundtype, tyarena, errs, *pos)
                 }
             };
 
@@ -2571,6 +2604,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                         None => return Err(errs),
                     }
                 },
+                tyarena,
+                errs,
                 *pos
             );
             let mut lowereditems = Vec::new();
@@ -2658,7 +2693,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 }
             }
 
-            let ty = expecttype!(expectedtype, obj_ty, *pos);
+            let ty = expecttype!(expectedtype, obj_ty, tyarena, errs, *pos);
 
             (ThirExpr::Move(obj_lowered), ty)
         }
@@ -2712,6 +2747,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     ThirTypeKind::Array { arrtype: ty, .. } | ThirTypeKind::Slice(ty) => ty,
                     _ => unreachable!(),
                 },
+                tyarena,
+                errs,
                 *pos
             );
 
@@ -2764,6 +2801,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     tytype: ThirTypeKind::Slice(obj_ty),
                     pos: *pos,
                 }),
+                tyarena,
+                errs,
                 *pos
             );
 
@@ -2878,7 +2917,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
             };
 
             let ty = match lowered_ty.tytype {
-                ThirTypeKind::Pointer(n) => expecttype!(expectedtype, n, *pos),
+                ThirTypeKind::Pointer(n) => expecttype!(expectedtype, n, tyarena, errs, *pos),
                 _ => {
                     errs.push((
                         HirToThirLoweringError::NonDeferenceableTypeDereferenced(format!(
@@ -3108,6 +3147,8 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                             pos: *pos,
                         })
                     }),
+                    tyarena,
+                    errs,
                     *pos
                 );
                 attempttys.push(ty);
@@ -3193,7 +3234,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 }),
             };
 
-            _ = expecttype!(expectedtype, ty, *pos);
+            _ = expecttype!(expectedtype, ty, tyarena, errs, *pos);
 
             (
                 match hirexpr {
@@ -3313,7 +3354,7 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                     pos: CodePlace::new(1, 1),
                 })
             };
-            let ty = expecttype!(expectedtype, found_ty, *pos);
+            let ty = expecttype!(expectedtype, found_ty, tyarena, errs, *pos);
 
             (
                 ThirExpr::Match {
@@ -3327,7 +3368,60 @@ fn lowerexpr<'thir, 'hir, 'sym, 'symhir, 'src>(
                 ty,
             )
         }
-        _ => todo!(),
+        HirExpr::Continue => (
+            ThirExpr::Continue,
+            expecttype!(
+                expectedtype,
+                &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Never,
+                    pos: *pos
+                }),
+                tyarena,
+                errs,
+                *pos
+            ),
+        ),
+        HirExpr::Break => (
+            ThirExpr::Break,
+            expecttype!(
+                expectedtype,
+                &*tyarena.alloc(ThirType {
+                    tytype: ThirTypeKind::Never,
+                    pos: *pos
+                }),
+                tyarena,
+                errs,
+                *pos
+            ),
+        ),
+        HirExpr::Null => match expectedtype {
+            Some(s) => (
+                ThirExpr::Null,
+                expecttype!(
+                    expectedtype,
+                    &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Optional(s),
+                        pos: *pos
+                    }),
+                    tyarena,
+                    errs,
+                    *pos
+                ),
+            ),
+            None => {
+                errs.push((HirToThirLoweringError::NeedMoreContext, *pos));
+                (
+                    ThirExpr::Null,
+                    &*tyarena.alloc(ThirType {
+                        tytype: ThirTypeKind::Optional(&*tyarena.alloc(ThirType {
+                            tytype: ThirTypeKind::Never,
+                            pos: *pos,
+                        })),
+                        pos: *pos,
+                    }),
+                )
+            }
+        },
     };
     let thir = arena.alloc(ThirNode::Expr {
         expr: loweredexpr,
