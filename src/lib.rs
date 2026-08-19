@@ -5,5 +5,6 @@ pub mod common;
 pub mod compiler;
 pub mod diagnostics;
 pub mod lexer;
+pub mod mir;
 pub mod parser;
 pub mod semanticanalysis;

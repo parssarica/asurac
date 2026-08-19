@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 clap = { version = "4.0", features = ["derive"] }
+petgraph = "0.8.3"
 typed-arena = "2.0.2"
 
 [dev-dependencies]
