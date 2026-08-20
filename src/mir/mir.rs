@@ -3,38 +3,60 @@ use crate::semanticanalysis::hirtothir::hirtothir::{
 };
 use crate::CodePlace;
 use petgraph::graph::{DiGraph, NodeIndex};
+use std::borrow::Cow;
 
 type Mir<'src> = DiGraph<MirNode<'src>, ()>;
 type MirTypeId = usize;
 
+#[derive(Debug)]
 pub enum MirNode<'src> {
     Statement {
-        stmt: MirStmt<'src>,
+        stmt: MirStmt,
         pos: CodePlace,
     },
     Terminator {
         terminator: MirTerminator,
         pos: CodePlace,
     },
-}
-
-pub enum MirStmt<'src> {
-    Local {
-        isconst: bool,
-        id: usize,
-        ty: MirType<'src>,
+    Operand {
+        operand: MirOperand<'src>,
+        ty: MirTypeId,
+        pos: CodePlace,
     },
 }
 
+#[derive(Debug)]
+pub enum MirStmt {
+    Local {
+        isconst: bool,
+        id: usize,
+        ty: MirTypeId,
+    },
+}
+
+#[derive(Debug)]
 pub enum MirTerminator {
     Return(NodeIndex),
 }
 
+#[derive(Debug)]
+pub enum MirOperand<'src> {
+    Number(u64),
+    FloatingPoint(f64),
+    StrLiteral(Cow<'src, [u8]>),
+    Boolean(bool),
+    CharLiteral(u8),
+    Variable(usize),
+    Tuple(Vec<NodeIndex>),
+}
+
+#[derive(Debug)]
 pub struct MirType<'src> {
     ty: MirTypeKind<'src>,
     pos: CodePlace,
 }
 
+#[derive(Debug)]
 pub enum MirTypeKind<'src> {
     Normal(&'src str),
     Generic {
@@ -65,20 +87,85 @@ pub enum MirTypeKind<'src> {
     Never,
 }
 
-pub fn thir2mir<'sym, 'src, 'thir>(
+#[derive(Debug)]
+pub enum MirError {}
+
+fn thir2mir<'sym, 'src, 'thir>(
     node: &'thir ThirNode<'thir, 'src>,
     definitions: &'sym [Option<&'thir ThirNode<'thir, 'src>>],
-) -> Mir<'src> {
-    DiGraph::new()
+    mir: &mut Mir<'src>,
+) -> Result<NodeIndex, Vec<(MirError, CodePlace)>> {
+    match node {
+        ThirNode::Expr { expr, ty, pos } => match expr {
+            ThirExpr::Number(n) => Ok(mir.add_node(MirNode::Operand {
+                operand: MirOperand::Number(*n),
+                ty: 0,
+                pos: *pos,
+            })),
+            _ => todo!(),
+        },
+        _ => todo!(),
+    }
+}
+
+pub fn lower2mir<'sym, 'src, 'thir>(
+    nodes: &[&'thir ThirNode<'thir, 'src>],
+    definitions: &'sym [Option<&'thir ThirNode<'thir, 'src>>],
+) -> Result<Vec<Mir<'src>>, Vec<(MirError, CodePlace)>> {
+    let mut errs: Vec<(MirError, CodePlace)> = Vec::new();
+    let mut mirs: Vec<Mir<'src>> = Vec::new();
+    let mut mir: Mir<'src>;
+
+    for node in nodes {
+        mir = DiGraph::new();
+
+        match thir2mir(node, definitions, &mut mir) {
+            Ok(_) => mirs.push(mir),
+            Err(e) => errs.extend(e),
+        }
+    }
+
+    if errs.len() != 0 {
+        Err(errs)
+    } else {
+        Ok(mirs)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use petgraph::algo::isomorphism::is_isomorphic;
+    use petgraph::data::{Element, FromElements};
     use pretty_assertions::assert_eq;
+    use typed_arena::Arena;
 
     #[test]
     fn mir_test1() {
-        assert_eq!(1, 1);
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let mir = lower2mir(
+            &[&*thirarena.alloc(ThirNode::Expr {
+                expr: ThirExpr::Number(1),
+                ty: &*thirtypearena.alloc(ThirType {
+                    tytype: ThirTypeKind::Normal("i32"),
+                    pos: CodePlace::new(1, 1),
+                }),
+                pos: CodePlace::new(1, 1),
+            })],
+            &[],
+        )
+        .unwrap();
+
+        assert!(is_isomorphic(
+            &mir[0],
+            &Mir::from_elements(std::iter::once(Element::Node {
+                weight: MirNode::Operand {
+                    operand: MirOperand::Number(1),
+                    ty: 0,
+                    pos: CodePlace::new(1, 1),
+                },
+            }))
+        ));
     }
 }
