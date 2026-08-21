@@ -46,7 +46,6 @@ pub enum MirOperand<'src> {
     StrLiteral(Cow<'src, [u8]>),
     Boolean(bool),
     CharLiteral(u8),
-    Variable(usize),
     Tuple(Vec<NodeIndex>),
 }
 
@@ -104,6 +103,53 @@ fn thir2mir<'sym, 'src, 'thir>(
             })),
             _ => todo!(),
         },
+        ThirNode::Expr { expr, ty, pos } => match expr {
+            ThirExpr::FloatingPoint(n) => Ok(mir.add_node(MirNode::Operand {
+                operand: MirOperand::FloatingPoint(*n),
+                ty: 0,
+                pos: *pos,
+            })),
+            _ => todo!(),
+        },
+        ThirNode::Expr { expr, ty, pos } => match expr {
+            ThirExpr::StrLiteral(n) => Ok(mir.add_node(MirNode::Operand {
+                operand: MirOperand::StrLiteral(*n),
+                ty: 0,
+                pos: *pos,
+            })),
+            _ => todo!(),
+        },
+        ThirNode::Expr { expr, ty, pos } => match expr {
+            ThirExpr::Boolean(n) => Ok(mir.add_node(MirNode::Operand {
+                operand: MirOperand::Boolean(*n),
+                ty: 0,
+                pos: *pos,
+            })),
+            _ => todo!(),
+        },
+        ThirNode::Expr { expr, ty, pos } => match expr {
+            ThirExpr::CharLiteral(n) => Ok(mir.add_node(MirNode::Operand {
+                operand: MirOperand::CharLiteral(*n),
+                ty: 0,
+                pos: *pos,
+            })),
+            _ => todo!(),
+        },
+        ThirNode::Expr { expr, ty, pos } => match expr {
+            ThirExpr::Tuple(n) => {
+                let mut lowered: Vec<NodeIndex> = Vec::new();
+                for item in n {
+                    lowered.push(thir2mir(item, definitions, mir)?);
+                }
+
+                Ok(mir.add_node(MirNode::Operand {
+                    operand: MirOperand::Tuple(lowered),
+                    ty: 0,
+                    pos: *pos,
+                }))
+            }
+            _ => todo!(),
+        },
         _ => todo!(),
     }
 }
@@ -153,6 +199,69 @@ mod tests {
                 }),
                 pos: CodePlace::new(1, 1),
             })],
+            &[],
+        )
+        .unwrap();
+
+        assert!(is_isomorphic(
+            &mir[0],
+            &Mir::from_elements(std::iter::once(Element::Node {
+                weight: MirNode::Operand {
+                    operand: MirOperand::Number(1),
+                    ty: 0,
+                    pos: CodePlace::new(1, 1),
+                },
+            }))
+        ));
+    }
+
+    #[test]
+    fn mir_test2() {
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let mir = lower2mir(
+            &[
+                &*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::FloatingPoint(3.14),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("f32"),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::StrLiteral(Cow::Borrowed(b"asuralang")),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("string"),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Boolean(true),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("bool"),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::CharLiteral('A'),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("u8"),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1),
+                }),
+                &*thirarena.alloc(ThirNode::Expr {
+                    expr: ThirExpr::Tuple(3.14),
+                    ty: &*thirtypearena.alloc(ThirType {
+                        tytype: ThirTypeKind::Normal("f32"),
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    pos: CodePlace::new(1, 1),
+                }),
+            ],
             &[],
         )
         .unwrap();
