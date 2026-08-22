@@ -49,13 +49,13 @@ pub enum MirOperand<'src> {
     Tuple(Vec<NodeIndex>),
 }
 
-#[derive(Debug)]
+#[derive(PartialEq, Debug)]
 pub struct MirType<'src> {
     ty: MirTypeKind<'src>,
     pos: CodePlace,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum MirTypeKind<'src> {
     Normal(&'src str),
     Generic {
@@ -64,7 +64,7 @@ pub enum MirTypeKind<'src> {
     },
     Tuple(Vec<MirTypeId>),
     Array {
-        size: Option<MirTypeId>,
+        size: Option<usize>,
         arrtype: MirTypeId,
     },
     Slice(MirTypeId),
@@ -86,67 +86,50 @@ pub enum MirTypeKind<'src> {
     Never,
 }
 
-#[derive(Debug)]
-pub enum MirError {}
-
 fn thir2mir<'sym, 'src, 'thir>(
     node: &'thir ThirNode<'thir, 'src>,
     definitions: &'sym [Option<&'thir ThirNode<'thir, 'src>>],
     mir: &mut Mir<'src>,
-) -> Result<NodeIndex, Vec<(MirError, CodePlace)>> {
+    mirtys: &mut Vec<MirType<'src>>,
+) -> NodeIndex {
     match node {
         ThirNode::Expr { expr, ty, pos } => match expr {
-            ThirExpr::Number(n) => Ok(mir.add_node(MirNode::Operand {
+            ThirExpr::Number(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::Number(*n),
                 ty: 0,
                 pos: *pos,
-            })),
-            _ => todo!(),
-        },
-        ThirNode::Expr { expr, ty, pos } => match expr {
-            ThirExpr::FloatingPoint(n) => Ok(mir.add_node(MirNode::Operand {
+            }),
+            ThirExpr::FloatingPoint(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::FloatingPoint(*n),
                 ty: 0,
                 pos: *pos,
-            })),
-            _ => todo!(),
-        },
-        ThirNode::Expr { expr, ty, pos } => match expr {
-            ThirExpr::StrLiteral(n) => Ok(mir.add_node(MirNode::Operand {
-                operand: MirOperand::StrLiteral(*n),
+            }),
+            ThirExpr::StrLiteral(n) => mir.add_node(MirNode::Operand {
+                operand: MirOperand::StrLiteral(n.clone()),
                 ty: 0,
                 pos: *pos,
-            })),
-            _ => todo!(),
-        },
-        ThirNode::Expr { expr, ty, pos } => match expr {
-            ThirExpr::Boolean(n) => Ok(mir.add_node(MirNode::Operand {
+            }),
+            ThirExpr::Boolean(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::Boolean(*n),
                 ty: 0,
                 pos: *pos,
-            })),
-            _ => todo!(),
-        },
-        ThirNode::Expr { expr, ty, pos } => match expr {
-            ThirExpr::CharLiteral(n) => Ok(mir.add_node(MirNode::Operand {
+            }),
+            ThirExpr::CharLiteral(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::CharLiteral(*n),
                 ty: 0,
                 pos: *pos,
-            })),
-            _ => todo!(),
-        },
-        ThirNode::Expr { expr, ty, pos } => match expr {
+            }),
             ThirExpr::Tuple(n) => {
                 let mut lowered: Vec<NodeIndex> = Vec::new();
                 for item in n {
-                    lowered.push(thir2mir(item, definitions, mir)?);
+                    lowered.push(thir2mir(item, definitions, mir, mirtys));
                 }
 
-                Ok(mir.add_node(MirNode::Operand {
+                mir.add_node(MirNode::Operand {
                     operand: MirOperand::Tuple(lowered),
                     ty: 0,
                     pos: *pos,
-                }))
+                })
             }
             _ => todo!(),
         },
@@ -154,28 +137,71 @@ fn thir2mir<'sym, 'src, 'thir>(
     }
 }
 
+pub fn lowertype<'sym, 'src, 'thir>(
+    ty: &'thir ThirType<'thir, 'src>,
+    mirtys: &mut Vec<MirType<'src>>,
+) -> MirTypeId {
+    let mirty = MirType {
+        ty: match &ty.tytype {
+            ThirTypeKind::Normal(s) => MirTypeKind::Normal(s),
+            ThirTypeKind::Generic {
+                genericname,
+                generictype,
+            } => MirTypeKind::Generic {
+                genericname: genericname,
+                generictype: generictype.iter().map(|x| lowertype(x, mirtys)).collect(),
+            },
+            ThirTypeKind::Tuple(s) => {
+                MirTypeKind::Tuple(s.iter().map(|x| lowertype(x, mirtys)).collect())
+            }
+            ThirTypeKind::Array { size, arrtype } => MirTypeKind::Array {
+                size: size.map(|x| x.eval().unwrap() as usize),
+                arrtype: lowertype(arrtype, mirtys),
+            },
+            ThirTypeKind::Slice(s) => MirTypeKind::Slice(lowertype(s, mirtys)),
+            ThirTypeKind::Pointer(s) => MirTypeKind::Pointer(lowertype(s, mirtys)),
+            ThirTypeKind::Module { modtype, modfield } => MirTypeKind::Module {
+                modtype: lowertype(modtype, mirtys),
+                modfield: modfield,
+            },
+            ThirTypeKind::Optional(s) => MirTypeKind::Optional(lowertype(s, mirtys)),
+            ThirTypeKind::FunctionPointer {
+                returntype,
+                parameters,
+            } => MirTypeKind::FunctionPointer {
+                returntype: lowertype(returntype, mirtys),
+                parameters: parameters.iter().map(|x| lowertype(x, mirtys)).collect(),
+            },
+            ThirTypeKind::GenericTypeNum { id, limits } => MirTypeKind::GenericTypeNum {
+                id: *id,
+                limits: limits.iter().map(|x| lowertype(x, mirtys)).collect(),
+            },
+            ThirTypeKind::Unit => MirTypeKind::Unit,
+            ThirTypeKind::Never => MirTypeKind::Never,
+        },
+        pos: ty.pos,
+    };
+    mirtys.push(mirty);
+    mirtys.len() - 1
+}
+
 pub fn lower2mir<'sym, 'src, 'thir>(
     nodes: &[&'thir ThirNode<'thir, 'src>],
     definitions: &'sym [Option<&'thir ThirNode<'thir, 'src>>],
-) -> Result<Vec<Mir<'src>>, Vec<(MirError, CodePlace)>> {
-    let mut errs: Vec<(MirError, CodePlace)> = Vec::new();
+) -> Vec<Mir<'src>> {
     let mut mirs: Vec<Mir<'src>> = Vec::new();
     let mut mir: Mir<'src>;
+    let mut mirtys: Vec<MirType<'src>> = Vec::new();
 
     for node in nodes {
         mir = DiGraph::new();
 
-        match thir2mir(node, definitions, &mut mir) {
-            Ok(_) => mirs.push(mir),
-            Err(e) => errs.extend(e),
-        }
+        _ = thir2mir(node, definitions, &mut mir, &mut mirtys);
+
+        mirs.push(mir);
     }
 
-    if errs.len() != 0 {
-        Err(errs)
-    } else {
-        Ok(mirs)
-    }
+    mirs
 }
 
 #[cfg(test)]
@@ -200,8 +226,7 @@ mod tests {
                 pos: CodePlace::new(1, 1),
             })],
             &[],
-        )
-        .unwrap();
+        );
 
         assert!(is_isomorphic(
             &mir[0],
@@ -246,25 +271,26 @@ mod tests {
                     pos: CodePlace::new(1, 1),
                 }),
                 &*thirarena.alloc(ThirNode::Expr {
-                    expr: ThirExpr::CharLiteral('A'),
+                    expr: ThirExpr::Tuple(vec![&*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::CharLiteral(b'A'),
+                        ty: &*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("u8"),
+                            pos: CodePlace::new(1, 2),
+                        }),
+                        pos: CodePlace::new(1, 2),
+                    })]),
                     ty: &*thirtypearena.alloc(ThirType {
-                        tytype: ThirTypeKind::Normal("u8"),
-                        pos: CodePlace::new(1, 1),
-                    }),
-                    pos: CodePlace::new(1, 1),
-                }),
-                &*thirarena.alloc(ThirNode::Expr {
-                    expr: ThirExpr::Tuple(3.14),
-                    ty: &*thirtypearena.alloc(ThirType {
-                        tytype: ThirTypeKind::Normal("f32"),
+                        tytype: ThirTypeKind::Tuple(vec![&*thirtypearena.alloc(ThirType {
+                            tytype: ThirTypeKind::Normal("u8"),
+                            pos: CodePlace::new(1, 2),
+                        })]),
                         pos: CodePlace::new(1, 1),
                     }),
                     pos: CodePlace::new(1, 1),
                 }),
             ],
             &[],
-        )
-        .unwrap();
+        );
 
         assert!(is_isomorphic(
             &mir[0],
@@ -276,5 +302,26 @@ mod tests {
                 },
             }))
         ));
+    }
+
+    #[test]
+    fn mir_test3() {
+        let thirtypearena = Arena::new();
+        let mut mirtys = Vec::new();
+        let mir = lowertype(
+            &*thirtypearena.alloc(ThirType {
+                tytype: ThirTypeKind::Normal("f32"),
+                pos: CodePlace::new(1, 1),
+            }),
+            &mut mirtys,
+        );
+
+        assert_eq!(
+            mirtys[0],
+            MirType {
+                ty: MirTypeKind::Normal("f32"),
+                pos: CodePlace::new(1, 1),
+            },
+        );
     }
 }
