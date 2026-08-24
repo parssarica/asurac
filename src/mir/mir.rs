@@ -96,27 +96,27 @@ fn thir2mir<'sym, 'src, 'thir>(
         ThirNode::Expr { expr, ty, pos } => match expr {
             ThirExpr::Number(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::Number(*n),
-                ty: 0,
+                ty: lowertype(ty, mirtys),
                 pos: *pos,
             }),
             ThirExpr::FloatingPoint(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::FloatingPoint(*n),
-                ty: 0,
+                ty: lowertype(ty, mirtys),
                 pos: *pos,
             }),
             ThirExpr::StrLiteral(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::StrLiteral(n.clone()),
-                ty: 0,
+                ty: lowertype(ty, mirtys),
                 pos: *pos,
             }),
             ThirExpr::Boolean(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::Boolean(*n),
-                ty: 0,
+                ty: lowertype(ty, mirtys),
                 pos: *pos,
             }),
             ThirExpr::CharLiteral(n) => mir.add_node(MirNode::Operand {
                 operand: MirOperand::CharLiteral(*n),
-                ty: 0,
+                ty: lowertype(ty, mirtys),
                 pos: *pos,
             }),
             ThirExpr::Tuple(n) => {
@@ -127,7 +127,7 @@ fn thir2mir<'sym, 'src, 'thir>(
 
                 mir.add_node(MirNode::Operand {
                     operand: MirOperand::Tuple(lowered),
-                    ty: 0,
+                    ty: lowertype(ty, mirtys),
                     pos: *pos,
                 })
             }
@@ -181,14 +181,19 @@ pub fn lowertype<'sym, 'src, 'thir>(
         },
         pos: ty.pos,
     };
-    mirtys.push(mirty);
-    mirtys.len() - 1
+    match mirtys.iter().position(|x| *x == mirty) {
+        Some(n) => n,
+        None => {
+            mirtys.push(mirty);
+            mirtys.len() - 1
+        }
+    }
 }
 
 pub fn lower2mir<'sym, 'src, 'thir>(
     nodes: &[&'thir ThirNode<'thir, 'src>],
     definitions: &'sym [Option<&'thir ThirNode<'thir, 'src>>],
-) -> Vec<Mir<'src>> {
+) -> (Vec<Mir<'src>>, Vec<MirType<'src>>) {
     let mut mirs: Vec<Mir<'src>> = Vec::new();
     let mut mir: Mir<'src>;
     let mut mirtys: Vec<MirType<'src>> = Vec::new();
@@ -201,7 +206,7 @@ pub fn lower2mir<'sym, 'src, 'thir>(
         mirs.push(mir);
     }
 
-    mirs
+    (mirs, mirtys)
 }
 
 #[cfg(test)]
@@ -216,7 +221,7 @@ mod tests {
     fn mir_test1() {
         let thirarena = Arena::new();
         let thirtypearena = Arena::new();
-        let mir = lower2mir(
+        let (mir, mirtys) = lower2mir(
             &[&*thirarena.alloc(ThirNode::Expr {
                 expr: ThirExpr::Number(1),
                 ty: &*thirtypearena.alloc(ThirType {
@@ -238,13 +243,24 @@ mod tests {
                 },
             }))
         ));
+        assert_eq!(
+            mirtys[0],
+            MirType {
+                ty: MirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, 1)
+            }
+        );
     }
 
     #[test]
     fn mir_test2() {
         let thirarena = Arena::new();
         let thirtypearena = Arena::new();
-        let mir = lower2mir(
+        let charliteralty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("u8"),
+            pos: CodePlace::new(1, 2),
+        });
+        let (mir, mirtys) = lower2mir(
             &[
                 &*thirarena.alloc(ThirNode::Expr {
                     expr: ThirExpr::FloatingPoint(3.14),
@@ -273,17 +289,11 @@ mod tests {
                 &*thirarena.alloc(ThirNode::Expr {
                     expr: ThirExpr::Tuple(vec![&*thirarena.alloc(ThirNode::Expr {
                         expr: ThirExpr::CharLiteral(b'A'),
-                        ty: &*thirtypearena.alloc(ThirType {
-                            tytype: ThirTypeKind::Normal("u8"),
-                            pos: CodePlace::new(1, 2),
-                        }),
+                        ty: charliteralty,
                         pos: CodePlace::new(1, 2),
                     })]),
                     ty: &*thirtypearena.alloc(ThirType {
-                        tytype: ThirTypeKind::Tuple(vec![&*thirtypearena.alloc(ThirType {
-                            tytype: ThirTypeKind::Normal("u8"),
-                            pos: CodePlace::new(1, 2),
-                        })]),
+                        tytype: ThirTypeKind::Tuple(vec![charliteralty]),
                         pos: CodePlace::new(1, 1),
                     }),
                     pos: CodePlace::new(1, 1),
@@ -296,19 +306,93 @@ mod tests {
             &mir[0],
             &Mir::from_elements(std::iter::once(Element::Node {
                 weight: MirNode::Operand {
-                    operand: MirOperand::Number(1),
+                    operand: MirOperand::FloatingPoint(3.14),
                     ty: 0,
                     pos: CodePlace::new(1, 1),
                 },
             }))
         ));
+        assert!(is_isomorphic(
+            &mir[1],
+            &Mir::from_elements(std::iter::once(Element::Node {
+                weight: MirNode::Operand {
+                    operand: MirOperand::StrLiteral(Cow::Borrowed(b"asuralang")),
+                    ty: 1,
+                    pos: CodePlace::new(1, 1),
+                },
+            }))
+        ));
+        assert!(is_isomorphic(
+            &mir[2],
+            &Mir::from_elements(std::iter::once(Element::Node {
+                weight: MirNode::Operand {
+                    operand: MirOperand::Boolean(true),
+                    ty: 2,
+                    pos: CodePlace::new(1, 1),
+                },
+            }))
+        ));
+        assert!(is_isomorphic(
+            &mir[3],
+            &Mir::from_elements([
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Tuple(vec![1.into()]),
+                        ty: 3,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::CharLiteral(b'A'),
+                        ty: 4,
+                        pos: CodePlace::new(1, 1),
+                    },
+                }
+            ])
+        ));
+        assert_eq!(
+            mirtys[0],
+            MirType {
+                ty: MirTypeKind::Normal("f32"),
+                pos: CodePlace::new(1, 1),
+            },
+        );
+        assert_eq!(
+            mirtys[1],
+            MirType {
+                ty: MirTypeKind::Normal("string"),
+                pos: CodePlace::new(1, 1),
+            },
+        );
+        assert_eq!(
+            mirtys[2],
+            MirType {
+                ty: MirTypeKind::Normal("bool"),
+                pos: CodePlace::new(1, 1),
+            },
+        );
+        assert_eq!(
+            mirtys[3],
+            MirType {
+                ty: MirTypeKind::Normal("u8"),
+                pos: CodePlace::new(1, 2),
+            },
+        );
+        assert_eq!(
+            mirtys[4],
+            MirType {
+                ty: MirTypeKind::Tuple(vec![3]),
+                pos: CodePlace::new(1, 1),
+            },
+        );
     }
 
     #[test]
     fn mir_test3() {
         let thirtypearena = Arena::new();
         let mut mirtys = Vec::new();
-        let mir = lowertype(
+        let i = lowertype(
             &*thirtypearena.alloc(ThirType {
                 tytype: ThirTypeKind::Normal("f32"),
                 pos: CodePlace::new(1, 1),
@@ -316,6 +400,7 @@ mod tests {
             &mut mirtys,
         );
 
+        assert_eq!(i, 0);
         assert_eq!(
             mirtys[0],
             MirType {
