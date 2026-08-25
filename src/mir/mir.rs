@@ -28,9 +28,9 @@ pub enum MirNode<'src> {
 #[derive(Debug)]
 pub enum MirStmt {
     Local {
-        isconst: bool,
         id: usize,
         ty: MirTypeId,
+        val: NodeIndex,
     },
 }
 
@@ -47,6 +47,11 @@ pub enum MirOperand<'src> {
     Boolean(bool),
     CharLiteral(u8),
     Tuple(Vec<NodeIndex>),
+    Binary {
+        op: String,
+        lhs: NodeIndex,
+        rhs: NodeIndex,
+    },
 }
 
 #[derive(PartialEq, Debug)]
@@ -91,6 +96,7 @@ fn thir2mir<'sym, 'src, 'thir>(
     definitions: &'sym [Option<&'thir ThirNode<'thir, 'src>>],
     mir: &mut Mir<'src>,
     mirtys: &mut Vec<MirType<'src>>,
+    localid: &mut usize,
 ) -> NodeIndex {
     match node {
         ThirNode::Expr { expr, ty, pos } => match expr {
@@ -122,12 +128,36 @@ fn thir2mir<'sym, 'src, 'thir>(
             ThirExpr::Tuple(n) => {
                 let mut lowered: Vec<NodeIndex> = Vec::new();
                 for item in n {
-                    lowered.push(thir2mir(item, definitions, mir, mirtys));
+                    lowered.push(thir2mir(item, definitions, mir, mirtys, localid));
                 }
 
                 mir.add_node(MirNode::Operand {
                     operand: MirOperand::Tuple(lowered),
                     ty: lowertype(ty, mirtys),
+                    pos: *pos,
+                })
+            }
+            ThirExpr::Binary { op, left, right } => {
+                let lhs = thir2mir(left, definitions, mir, mirtys, localid);
+                let rhs = thir2mir(right, definitions, mir, mirtys, localid);
+                let val = mir.add_node(MirNode::Operand {
+                    operand: MirOperand::Binary {
+                        op: op.clone(),
+                        lhs: lhs,
+                        rhs: rhs,
+                    },
+                    ty: lowertype(ty, mirtys),
+                    pos: *pos,
+                });
+                mir.add_node(MirNode::Statement {
+                    stmt: MirStmt::Local {
+                        id: {
+                            *localid += 1;
+                            *localid - 1
+                        },
+                        ty: lowertype(ty, mirtys),
+                        val: val,
+                    },
                     pos: *pos,
                 })
             }
@@ -201,7 +231,7 @@ pub fn lower2mir<'sym, 'src, 'thir>(
     for node in nodes {
         mir = DiGraph::new();
 
-        _ = thir2mir(node, definitions, &mut mir, &mut mirtys);
+        _ = thir2mir(node, definitions, &mut mir, &mut mirtys, &mut 0);
 
         mirs.push(mir);
     }
@@ -216,6 +246,12 @@ mod tests {
     use petgraph::data::{Element, FromElements};
     use pretty_assertions::assert_eq;
     use typed_arena::Arena;
+
+    fn assert_mir<'src>(a: &Mir<'src>, b: &Mir<'src>) {
+        if !is_isomorphic(a, b) {
+            assert_eq!(format!("{:#?}", a), format!("{:#?}", b));
+        }
+    }
 
     #[test]
     fn mir_test1() {
@@ -233,7 +269,7 @@ mod tests {
             &[],
         );
 
-        assert!(is_isomorphic(
+        assert_mir(
             &mir[0],
             &Mir::from_elements(std::iter::once(Element::Node {
                 weight: MirNode::Operand {
@@ -241,8 +277,8 @@ mod tests {
                     ty: 0,
                     pos: CodePlace::new(1, 1),
                 },
-            }))
-        ));
+            })),
+        );
         assert_eq!(
             mirtys[0],
             MirType {
@@ -302,7 +338,7 @@ mod tests {
             &[],
         );
 
-        assert!(is_isomorphic(
+        assert_mir(
             &mir[0],
             &Mir::from_elements(std::iter::once(Element::Node {
                 weight: MirNode::Operand {
@@ -310,9 +346,9 @@ mod tests {
                     ty: 0,
                     pos: CodePlace::new(1, 1),
                 },
-            }))
-        ));
-        assert!(is_isomorphic(
+            })),
+        );
+        assert_mir(
             &mir[1],
             &Mir::from_elements(std::iter::once(Element::Node {
                 weight: MirNode::Operand {
@@ -320,9 +356,9 @@ mod tests {
                     ty: 1,
                     pos: CodePlace::new(1, 1),
                 },
-            }))
-        ));
-        assert!(is_isomorphic(
+            })),
+        );
+        assert_mir(
             &mir[2],
             &Mir::from_elements(std::iter::once(Element::Node {
                 weight: MirNode::Operand {
@@ -330,9 +366,9 @@ mod tests {
                     ty: 2,
                     pos: CodePlace::new(1, 1),
                 },
-            }))
-        ));
-        assert!(is_isomorphic(
+            })),
+        );
+        assert_mir(
             &mir[3],
             &Mir::from_elements([
                 Element::Node {
@@ -348,9 +384,9 @@ mod tests {
                         ty: 4,
                         pos: CodePlace::new(1, 1),
                     },
-                }
-            ])
-        ));
+                },
+            ]),
+        );
         assert_eq!(
             mirtys[0],
             MirType {
@@ -405,6 +441,164 @@ mod tests {
             mirtys[0],
             MirType {
                 ty: MirTypeKind::Normal("f32"),
+                pos: CodePlace::new(1, 1),
+            },
+        );
+    }
+
+    #[test]
+    fn mir_test4() {
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let intty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 1),
+        });
+        let (mir, mirtys) = lower2mir(
+            &[&*thirarena.alloc(ThirNode::Expr {
+                expr: ThirExpr::Binary {
+                    op: "+".to_string(),
+                    left: &*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Binary {
+                            op: "+".to_string(),
+                            left: &*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(1),
+                                ty: intty,
+                                pos: CodePlace::new(1, 1),
+                            }),
+                            right: &*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(2),
+                                ty: intty,
+                                pos: CodePlace::new(1, 1),
+                            }),
+                        },
+                        ty: intty,
+                        pos: CodePlace::new(1, 1),
+                    }),
+                    right: &*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Binary {
+                            op: "+".to_string(),
+                            left: &*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(3),
+                                ty: intty,
+                                pos: CodePlace::new(1, 1),
+                            }),
+                            right: &*thirarena.alloc(ThirNode::Expr {
+                                expr: ThirExpr::Number(4),
+                                ty: intty,
+                                pos: CodePlace::new(1, 1),
+                            }),
+                        },
+                        ty: intty,
+                        pos: CodePlace::new(1, 1),
+                    }),
+                },
+                ty: intty,
+                pos: CodePlace::new(1, 1),
+            })],
+            &[],
+        );
+
+        assert_mir(
+            &mir[0],
+            &Mir::from_elements([
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Number(1),
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Number(2),
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Binary {
+                            op: "+".to_string(),
+                            lhs: 0.into(),
+                            rhs: 1.into(),
+                        },
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Statement {
+                        stmt: MirStmt::Local {
+                            id: 0,
+                            ty: 0,
+                            val: 2.into(),
+                        },
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Number(3),
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Number(4),
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Binary {
+                            op: "+".to_string(),
+                            lhs: 4.into(),
+                            rhs: 5.into(),
+                        },
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Statement {
+                        stmt: MirStmt::Local {
+                            id: 1,
+                            ty: 0,
+                            val: 6.into(),
+                        },
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Binary {
+                            op: "+".to_string(),
+                            lhs: 3.into(),
+                            rhs: 7.into(),
+                        },
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Statement {
+                        stmt: MirStmt::Local {
+                            id: 2,
+                            ty: 0,
+                            val: 8.into(),
+                        },
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+            ]),
+        );
+        assert_eq!(
+            mirtys[0],
+            MirType {
+                ty: MirTypeKind::Normal("i32"),
                 pos: CodePlace::new(1, 1),
             },
         );
