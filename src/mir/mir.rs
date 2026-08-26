@@ -52,6 +52,10 @@ pub enum MirOperand<'src> {
         lhs: NodeIndex,
         rhs: NodeIndex,
     },
+    Unary {
+        op: String,
+        expr: NodeIndex,
+    },
 }
 
 #[derive(PartialEq, Debug)]
@@ -145,6 +149,28 @@ fn thir2mir<'sym, 'src, 'thir>(
                         op: op.clone(),
                         lhs: lhs,
                         rhs: rhs,
+                    },
+                    ty: lowertype(ty, mirtys),
+                    pos: *pos,
+                });
+                mir.add_node(MirNode::Statement {
+                    stmt: MirStmt::Local {
+                        id: {
+                            *localid += 1;
+                            *localid - 1
+                        },
+                        ty: lowertype(ty, mirtys),
+                        val: val,
+                    },
+                    pos: *pos,
+                })
+            }
+            ThirExpr::Unary { op, expr } => {
+                let expr_mir = thir2mir(expr, definitions, mir, mirtys, localid);
+                let val = mir.add_node(MirNode::Operand {
+                    operand: MirOperand::Unary {
+                        op: op.clone(),
+                        expr: expr_mir,
                     },
                     ty: lowertype(ty, mirtys),
                     pos: *pos,
@@ -589,6 +615,71 @@ mod tests {
                             id: 2,
                             ty: 0,
                             val: 8.into(),
+                        },
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+            ]),
+        );
+        assert_eq!(
+            mirtys[0],
+            MirType {
+                ty: MirTypeKind::Normal("i32"),
+                pos: CodePlace::new(1, 1),
+            },
+        );
+    }
+
+    #[test]
+    fn mir_test5() {
+        let thirarena = Arena::new();
+        let thirtypearena = Arena::new();
+        let intty = &*thirtypearena.alloc(ThirType {
+            tytype: ThirTypeKind::Normal("i32"),
+            pos: CodePlace::new(1, 1),
+        });
+        let (mir, mirtys) = lower2mir(
+            &[&*thirarena.alloc(ThirNode::Expr {
+                expr: ThirExpr::Unary {
+                    op: "-".to_string(),
+                    expr: &*thirarena.alloc(ThirNode::Expr {
+                        expr: ThirExpr::Number(5),
+                        ty: intty,
+                        pos: CodePlace::new(1, 1),
+                    }),
+                },
+                ty: intty,
+                pos: CodePlace::new(1, 1),
+            })],
+            &[],
+        );
+
+        assert_mir(
+            &mir[0],
+            &Mir::from_elements([
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Number(5),
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Operand {
+                        operand: MirOperand::Unary {
+                            op: "-".to_string(),
+                            expr: 1.into(),
+                        },
+                        ty: 0,
+                        pos: CodePlace::new(1, 1),
+                    },
+                },
+                Element::Node {
+                    weight: MirNode::Statement {
+                        stmt: MirStmt::Local {
+                            id: 0,
+                            ty: 0,
+                            val: 2.into(),
                         },
                         pos: CodePlace::new(1, 1),
                     },
