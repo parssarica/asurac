@@ -4,7 +4,7 @@ My experimental compiler written in Rust.
 ![Language](https://img.shields.io/badge/language-Rust-red)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 ![License](https://img.shields.io/badge/license-BSD-green)
-![Status](https://img.shields.io/badge/status-In Development-blue)
+![Status](https://img.shields.io/badge/status-In%20Development-blue)
 
 > [!Important]
 > This project is still in development and NOT ready.
